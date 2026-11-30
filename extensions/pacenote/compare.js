@@ -130,8 +130,8 @@
     const first = extras[tools[0]];
     return {
       lighthouseVersion: psi ? session.lighthouseVersion || "" : "",
-      fetchTime: psi?.fetchTime || first.fetchTime,
-      finalUrl: psi?.finalUrl || first.testedUrl,
+      fetchTime: psi?.fetchTime || first?.fetchTime || "",
+      finalUrl: psi?.finalUrl || first?.testedUrl || session.testedUrl || "",
       categories: psi?.categories || {},
       metrics: psi?.metrics || {},
       audits,

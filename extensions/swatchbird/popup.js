@@ -130,13 +130,19 @@ function renderMatches(variables, problem, more = 0) {
     code.className = "mono";
     code.textContent = name;
     code.title = `${name}: ${value}`;
+    const label = document.createElement("span");
+    label.className = "match-label";
+    const raw = document.createElement("span");
+    raw.className = "match-value mono";
+    raw.textContent = value;
+    label.append(code, raw);
     const copy = document.createElement("button");
     copy.type = "button";
     copy.className = "mini";
     copy.textContent = "Copy";
     copy.setAttribute("aria-label", `Copy var(${name})`);
     copy.addEventListener("click", () => copyText(`var(${name})`));
-    row.append(code, copy);
+    row.append(label, copy);
     matches.appendChild(row);
   });
   if (more) matches.appendChild(hintLine(`And ${more} more with the same colour.`));
@@ -313,13 +319,13 @@ hexInput.addEventListener("keydown", (event) => {
   }
 });
 
-// Choosing a recent colour moves it to the front of the history; focus
-// stays on that colour's swatch after the row is rebuilt.
+// Choosing a recent colour selects it; the history keeps its order.
 historyRoot.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-hex]");
   if (!button) return;
   const hex = button.dataset.hex;
-  await selectColor(hex);
+  // Selecting a recent colour does not reorder the history.
+  await selectColor(hex, false);
   historyRoot.querySelector(`button[data-hex="${hex}"]`)?.focus();
 });
 

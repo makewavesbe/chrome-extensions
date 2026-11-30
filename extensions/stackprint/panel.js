@@ -205,7 +205,7 @@
   // ---------- The sheet: every category, what was found in it ----------
 
   const CATEGORY_LABELS = { Framework: "Frameworks" };
-  const SHOWN_PER_CATEGORY = 3;
+  const SHOWN_PER_CATEGORY = Infinity; // every name is shown; the +N fold only applies if a cap is set
 
   function line(text) {
     const paragraph = document.createElement("p");
@@ -243,6 +243,7 @@
       const note = document.createElement("span");
       note.className = "tech-confidence";
       note.textContent = ` ${word}`;
+      note.title = `Signature confidence: ${technology.confidence}%`;
       button.append(note);
     }
     return button;
@@ -290,7 +291,7 @@
     };
     add("What", technology.summary, false);
     const word = confidenceWord(technology.confidence);
-    if (word) add("Match", word, false);
+    add("Match", `${word || "strong"} · ${technology.confidence}%`, false);
     for (const { label, value } of technology.evidence) {
       add(evidenceLabel(label, technology.name), value, true);
     }

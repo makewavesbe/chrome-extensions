@@ -54,10 +54,12 @@
           </div>
         </section>
         <p class="footnote" id="current-detail">Reading the active tab…</p>
+        <p class="hint warn-line" id="backup-alert" role="alert" hidden><span id="backup-alert-text"></span> <button class="mini" id="backup-alert-export" type="button">Export history now</button></p>
 
         <section class="sheet" id="no-analysis" aria-label="Test a page" hidden>
           <form class="pad" id="run-form">
-            <p class="intro">Pacenote keeps every PageSpeed test of a page, so you can show what your changes did to its speed and hand that to the client as a PDF.</p>
+            <p class="hint-line" id="run-url-label" hidden>Test another URL</p>
+            <p class="intro" id="run-intro">Pacenote keeps every PageSpeed test of a page, so you can show what your changes did to its speed and hand that to the client as a PDF.</p>
             <input class="input" id="run-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://example.com/page" aria-label="Page to test" />
             <p class="hint-line run-status" id="run-status" role="status" aria-live="polite" hidden></p>
           </form>
@@ -84,6 +86,12 @@
           <span>tick two to compare</span>
         </div>
         <ol class="sheet run-list" id="page-runs" aria-labelledby="runs-heading" hidden></ol>
+
+        <div class="title-row" id="saved-heading" hidden>
+          <h2>Saved pages</h2>
+          <span id="saved-count"></span>
+        </div>
+        <ol class="sheet run-list" id="saved-pages" aria-labelledby="saved-heading" hidden></ol>
       </div>
 
       <!-- Details of the comparison: replaces the main view. -->
@@ -177,19 +185,16 @@
 
           <div class="title-row">
             <h2>History file</h2>
-            <span class="menu-anchor">
-              <button class="more" id="file-more" type="button" aria-haspopup="menu" aria-label="History file actions" title="History file actions">···</button>
+            <span class="btn-row">
+              <button class="mini" id="export" type="button">Export history</button>
+              <button class="mini" id="import" type="button">Import history</button>
             </span>
           </div>
           <div class="sheet">
             <p class="hint pad-y">Export saves every run as JSON. Import brings runs back after a reinstall or from a colleague.</p>
             <p class="hint pad-bottom backup" id="backup-note" hidden></p>
           </div>
-          <div hidden>
-            <button id="export" type="button">Export history</button>
-            <button id="import" type="button">Import history</button>
-            <input id="import-file" type="file" accept="application/json,.json" />
-          </div>
+          <input id="import-file" type="file" accept="application/json,.json" hidden />
         </div>
 
         <div class="view" role="tabpanel" id="settings-section" aria-labelledby="settings" hidden>
@@ -205,8 +210,9 @@
       </div>
 
       <div class="bar glass">
-        <button class="bar-round glass" id="more-toggle" type="button" aria-label="More: history, import and settings" title="History, import & export, settings" aria-expanded="false" aria-controls="more">
+        <button class="bar-pill glass" id="more-toggle" type="button" aria-label="More: history, import and settings" title="History, import & export, settings" aria-expanded="false" aria-controls="more">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="18.5" cy="12" r="1.2" /></svg>
+          <span id="more-label">More</span>
         </button>
         <button class="bar-pill glass" id="report" type="button" hidden>Create PDF</button>
         <button class="bar-primary" id="run-test" type="button">Run test</button>

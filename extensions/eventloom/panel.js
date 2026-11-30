@@ -22,7 +22,8 @@ const elements = {
   shell: document.querySelector(".shell"),
   logTable: document.querySelector("#log-panel"),
   tagLine: document.querySelector("#tag-line"),
-  clearButton: document.querySelector("#clear-button")
+  clearButton: document.querySelector("#clear-button"),
+  liveHint: document.querySelector("#live-hint")
 };
 
 const state = {
@@ -385,6 +386,10 @@ function problemIndex(record) {
 function buildEventData(record) {
   const data = document.createElement("div");
   data.className = "event-data";
+  const position = document.createElement("p");
+  position.className = "muted event-position";
+  position.textContent = `#${record.index + 1} in ${record.layer}`;
+  data.append(position);
   const entry = record.entry;
   if (entry !== null && typeof entry === "object") {
     data.append(buildTree(entry, [], problemIndex(record)));
@@ -417,9 +422,8 @@ function createEventCard(record) {
   const time = document.createElement("span");
   time.className = "num mono muted event-time";
   time.textContent = timeLabel(record);
-  if (time.textContent === "—") {
-    time.title = "Already in the page when Eventloom scanned it";
-  }
+  time.title = `#${record.index + 1} in ${record.layer}` +
+    (time.textContent === "—" ? ". Already in the page when Eventloom scanned it" : "");
 
   const name = document.createElement("span");
   name.className = "event-name";
@@ -427,6 +431,10 @@ function createEventCard(record) {
   text.className = "mono";
   text.textContent = record.name;
   name.append(text);
+  const kind = document.createElement("span");
+  kind.className = "muted event-type";
+  kind.textContent = ` ${record.type}`;
+  name.append(kind);
   const problems = record.problems || [];
   // One flag with the first reason; the rest are listed in the open data.
   if (problems.length) name.append(" ", makeFlag(problems[0]));
@@ -644,6 +652,7 @@ function syncLiveControls() {
   elements.liveButton.classList.toggle("is-live", state.live);
   elements.liveButtonLabel.textContent = state.live ? "Stop live" : "Start live";
   elements.clearButton.hidden = !state.live;
+  elements.liveHint.hidden = state.live || document.documentElement.dataset.surface !== "popup";
   const rescanTitle = state.live ? "Stop live capture to rescan" : "Rescan page";
   elements.refreshButton.title = rescanTitle;
   elements.refreshButton.setAttribute("aria-label", rescanTitle);
@@ -1002,6 +1011,7 @@ function loadPreview() {
 }
 
 bindEvents();
+syncLiveControls();
 
 if (typeof chrome !== "undefined" && chrome.tabs && chrome.scripting) {
   bindRuntime();

@@ -20,6 +20,9 @@ const compareSection = $("#compare-section");
 const compareCard = $("#compare");
 const pageRunList = $("#page-runs");
 const runsHeading = $("#runs-heading");
+const savedHeading = $("#saved-heading");
+const savedPages = $("#saved-pages");
+const savedCount = $("#saved-count");
 const detailsView = $("#details");
 const siteRow = $("#site-row");
 const issueToggle = $("#issue-toggle");
@@ -547,6 +550,7 @@ function showView(view) {
   moreToggle.setAttribute("aria-expanded", String(more));
   moreToggle.setAttribute("aria-label", more ? "Back to the comparison" : "More: history, import and settings");
   moreToggle.title = more ? "Back" : "History, import & export, settings";
+  $("#more-label").textContent = more ? "Back" : "More";
   document.querySelector(".shell").scrollTop = 0;
 }
 
@@ -645,6 +649,11 @@ async function withField(session) {
 
 function renderBackup(info) {
   backupNote.hidden = !info;
+  // A failed backup is said on the home screen too, not only under More.
+  $("#backup-alert").hidden = !info?.error;
+  if (info?.error) {
+    $("#backup-alert-text").textContent = `Automatic backup failed (${info.error}).`;
+  }
   if (!info) return;
   backupNote.dataset.state = info.error ? "error" : "";
   if (info.error) {
@@ -673,7 +682,7 @@ function renderSites() {
       ? siteOf(current.testedUrl)
       : sites.includes(tabSite) ? tabSite : sites[0] || "";
   }
-  siteRow.hidden = sites.length < 2;
+  siteRow.hidden = true;
   siteSelect.replaceChildren(...sites.map((key) => el("option", { value: key, selected: key === site }, key)));
 }
 
@@ -698,6 +707,7 @@ function runRow(session) {
   checkbox.dataset.id = session.id;
   checkbox.addEventListener("change", () => toggleSelected(session.id, checkbox.checked));
   const tools = sourcesOf(session).filter((tool) => tool !== "psi").map((tool) => PacenoteSources.get(tool).short);
+  if (PacenoteCompare.FORM_ORDER.some((key) => session.field?.[key])) tools.push("Visitors");
   const more = el("button", {
     className: "more",
     type: "button",
@@ -715,7 +725,8 @@ function runRow(session) {
     checkbox,
     el("span", { className: "run-main" },
       el("span", { className: "run-label" }, session.label || "Untitled run"),
-      el("span", { className: "run-date" }, [runTime(session), ...tools].join(" · "))),
+      el("span", { className: "run-date" }, [runTime(session), ...tools].join(" · ")),
+      session.notes ? el("span", { className: "run-date run-notes", title: session.notes }, session.notes) : null),
     el("span", { className: "run-figs" }, scoreFigure(session, "mobile"), scoreFigure(session, "desktop")),
     more);
 }
@@ -739,21 +750,22 @@ function markTicks() {
 
 // History lists every run of the site, grouped by page.
 function renderHistory() {
-  const rows = sessionsForSite(site);
+  // Everything that is saved, on one screen: no site to pick first.
+  const rows = sessions;
   historyEmpty.hidden = rows.length > 0;
   historyDetail.hidden = rows.length === 0;
-  historyDetail.textContent = `${rows.length} run${rows.length === 1 ? "" : "s"} of ${site}. Tick two runs of one page to compare them.`;
   const pages = new Map();
   for (const session of rows) {
     const key = pageOf(session.testedUrl);
     if (!pages.has(key)) pages.set(key, []);
     pages.get(key).push(session);
   }
+  historyDetail.textContent = `${rows.length} run${rows.length === 1 ? "" : "s"} of ${pages.size} page${pages.size === 1 ? "" : "s"}. Tick two runs of one page to compare them.`;
   const groupKey = [...pages.keys()].join("|");
   if (historyList.dataset.key !== groupKey) {
     historyList.dataset.key = groupKey;
     historyList.replaceChildren(...[...pages.values()].flatMap((runs) => [
-      el("div", { className: "title-row" }, el("h3", {}, pathOf(runs[0].testedUrl)), el("span", { className: "group-count" })),
+      el("div", { className: "title-row" }, el("h3", {}, `${siteOf(runs[0].testedUrl)}${pathOf(runs[0].testedUrl) === "/" ? "" : pathOf(runs[0].testedUrl)}`), el("span", { className: "group-count" })),
       el("ol", { className: "sheet run-list" })
     ]));
   }
@@ -906,8 +918,12 @@ function trendClass(trend) {
 function renderHome() {
   const runs = homeRuns();
   const page = homePage();
-  heroHost.textContent = page ? siteOf(homeUrl()) : tabSite || "Current tab";
-  noAnalysis.hidden = Boolean(runs.length || current);
+  heroHost.textContent = page ? siteOf(homeUrl()) : tabSite || "This tab";
+  renderSavedPages(runs.length > 0);
+  // The URL field stays on screen so any page can be tested at any time.
+  noAnalysis.hidden = Boolean(current);
+  $("#run-intro").hidden = runs.length > 0;
+  $("#run-url-label").hidden = runs.length === 0;
   compareSection.hidden = runs.length === 0;
 
   // Keep the selection on this page; default to its first and newest run.
@@ -938,13 +954,64 @@ function renderHome() {
   markTicks();
   if (!runs.length) {
     const score = current ? formScore(current, "mobile") : null;
-    setHero(score === null ? "—" : String(score), current ? "Not saved yet" : "No runs yet");
+    setHero(score === null ? "—" : String(score), current ? "Not saved yet" : sessions.length ? "No runs of this page yet" : "No runs yet");
     return;
   }
 
   const chosen = runs.filter((session) => selected.includes(session.id));
   if (chosen.length === 2) renderPair(...orderPair(chosen[0], chosen[1]), runs);
   else renderSingle(chosen[0] || runs[runs.length - 1], runs);
+}
+
+// Every saved page, newest first, so the runs are one click away on a tab
+// that has none. Shown when the page in view has no runs, and while a page
+// other than the tab's is open (then it is the way to another page).
+function renderSavedPages(pageHasRuns) {
+  const away = Boolean(pickedPage) && pickedPage !== (tabUrl ? pageOf(tabUrl) : "");
+  const pages = new Map();
+  for (const session of sessions) {
+    const key = pageOf(session.testedUrl);
+    if (!pages.has(key)) pages.set(key, []);
+    pages.get(key).push(session);
+  }
+  const open = homePage();
+  if (pageHasRuns) pages.delete(open);
+  const show = pages.size > 0;
+  savedHeading.querySelector("h2").textContent = pageHasRuns ? "Other pages" : "Saved pages";
+  savedHeading.hidden = !show;
+  savedPages.hidden = !show;
+  if (!show) return;
+  const count = [...pages.values()].reduce((sum, runs) => sum + runs.length, 0);
+  savedCount.textContent = `${count} run${count === 1 ? "" : "s"}`;
+  const tabPage = tabUrl ? pageOf(tabUrl) : "";
+  const key = [...pages].map(([page, runs]) => `${page}:${runs.length}:${runs[0].id}`).join(",") + `|${open}|${away ? tabPage : ""}`;
+  if (savedPages.dataset.key === key) return;
+  savedPages.dataset.key = key;
+  const back = away && tabPage && !pages.has(tabPage) ? el("button", { className: "page-row", type: "button" },
+    el("span", { className: "run-main" },
+      el("span", { className: "run-label" }, `This tab: ${tabSite}${pathOf(tabUrl) === "/" ? "" : pathOf(tabUrl)}`),
+      el("span", { className: "run-date" }, "No runs yet"))) : null;
+  back?.addEventListener("click", () => {
+    pickedPage = "";
+    selected = [];
+    renderHome();
+  });
+  savedPages.replaceChildren(...(back ? [el("li", { className: "run-row page-item" }, back)] : []), ...[...pages].map(([page, runs]) => {
+    const latest = runs[0];
+    const button = el("button", { className: "page-row", type: "button", "aria-current": page === open ? "true" : "false" },
+      el("span", { className: "run-main" },
+        el("span", { className: "run-label" }, `${siteOf(latest.testedUrl)}${pathOf(latest.testedUrl) === "/" ? "" : pathOf(latest.testedUrl)}`),
+        el("span", { className: "run-date" }, `${runs.length} run${runs.length === 1 ? "" : "s"} · last ${runTime(latest)}`)),
+      el("span", { className: "run-figs" }, scoreFigure(latest, "mobile"), scoreFigure(latest, "desktop")));
+    button.addEventListener("click", () => {
+      pickedPage = page;
+      selected = [];
+      renderHome();
+      homeView.scrollTo?.({ top: 0 });
+      window.scrollTo({ top: 0 });
+    });
+    return el("li", { className: "run-row page-item" }, button);
+  }));
 }
 
 function setForms(available) {
@@ -1561,8 +1628,4 @@ renderImportButtons();
   currentDetail.textContent = error.message;
 });
 
-// History file actions sit behind the "···" at that heading.
-$("#file-more").addEventListener("click", (event) => openMenu(event.currentTarget, [
-  ["Export history", () => $("#export").click()],
-  ["Import history", () => $("#import").click()]
-]));
+$("#backup-alert-export").addEventListener("click", () => $("#export").click());

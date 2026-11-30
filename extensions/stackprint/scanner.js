@@ -122,13 +122,17 @@ function collectStackprintDomSnapshot() {
   const tagPattern = /\b(?:GTM-[A-Z0-9]{4,}|G-[A-Z0-9]{6,}|AW-\d{6,}|UA-\d+-\d+)\b/g;
   const tagHost = /(?:^|\.)(?:googletagmanager\.com|google-analytics\.com|googleadservices\.com|doubleclick\.net)$/;
   for (const url of urls) {
-    let host = "";
+    let parsed;
     try {
-      host = new URL(url).hostname;
+      parsed = new URL(url);
     } catch {
       continue;
     }
-    if (!tagHost.test(host)) continue;
+    // Google's hosts, or any host serving a tag script by its real path
+    // (a first-party server-side GTM: /gtm.js?id=GTM-…, /gtag/js?id=G-…).
+    const tagScript =
+      /\/(?:gtm\.js|gtag\/js)$/.test(parsed.pathname) && parsed.searchParams.has("id");
+    if (!tagHost.test(parsed.hostname) && !tagScript) continue;
     for (const match of url.matchAll(tagPattern)) {
       tagIds.push(match[0]);
     }

@@ -82,6 +82,7 @@ function renderPath(hops, error) {
     const isLast = index === hops.length - 1;
     const segment = document.createElement("span");
     segment.className = "hop-segment";
+    segment.style.setProperty("--n", String(index));
     segment.dataset.state = codeState(hop.statusCode, isLast && error);
     const label = document.createElement("span");
     label.textContent =
@@ -91,7 +92,9 @@ function renderPath(hops, error) {
           ? "!"
           : hop.statusCode || "…";
     segment.append(label);
-    hopPath.append(segment, node());
+    const end = node();
+    end.style.setProperty("--n", String(index + 1));
+    hopPath.append(segment, end);
   });
 }
 
@@ -235,6 +238,7 @@ function render() {
 
     const item = document.createElement("li");
     item.className = "stop";
+    item.style.setProperty("--n", String(Math.min(index, 6)));
     if (isLast) item.classList.add("is-final");
 
     const rail = document.createElement("span");
@@ -365,7 +369,16 @@ document.getElementById("reload").addEventListener("click", async () => {
     /^https?:/i.test(firstUrl) &&
     (trace.method || "GET") === "GET" &&
     sameAddress(lastUrl, tabUrl);
+  await chrome.runtime.sendMessage({ type: "clear-trace", tabId }).catch(() => {});
+  trace = null;
+  copyButton.disabled = true;
+  setHopCount(null);
+  setTotal(NaN);
+  renderPath([], null);
   setStatus("busy", "Tracing");
+  pathList.replaceChildren(
+    empty("Reloading this page", "Rediradar is recording the new navigation path.")
+  );
   clearTimeout(tracingTimer);
   tracingTimer = setTimeout(init, TRACING_TIMEOUT_MS);
   try {

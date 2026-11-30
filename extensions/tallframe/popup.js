@@ -55,7 +55,7 @@ function delay(milliseconds) {
 
 function showError(title, hint = "") {
   setStatus("issue", title, hint);
-  captureButton.disabled = !metrics || Boolean(metrics.innerScroller);
+  captureButton.disabled = !metrics;
 }
 
 // ---------- Page miniature ----------
@@ -142,6 +142,28 @@ function renderMiniature(totalHeight, viewportHeight, captured, total) {
   miniFrames.replaceChildren(...segments);
 }
 
+// Before a capture the miniature shows the part of the page now on screen,
+// where it sits on the page. Chrome only allows this right after the icon
+// was clicked; without that the miniature stays an empty outline.
+async function showCurrentView(run) {
+  const at = metrics;
+  let url = "";
+  try {
+    url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 70 });
+  } catch {
+    return;
+  }
+  if (run !== readRun || capturing || metrics !== at || !url) return;
+  const scale = (value) => `${(value / Math.max(1, at.height)) * 100}%`;
+  const view = document.createElement("span");
+  view.className = "mini-frame mini-view";
+  view.dataset.state = "done";
+  view.style.top = scale(Math.min(at.scrollY || 0, Math.max(0, at.height - at.viewportHeight)));
+  view.style.height = scale(Math.min(at.viewportHeight, at.height));
+  view.style.backgroundImage = `url("${url}")`;
+  miniFrames.append(view);
+}
+
 function resetMiniature() {
   miniFrames.replaceChildren();
   resultImage.hidden = true;
@@ -184,7 +206,8 @@ function renderFrames(total, done) {
   const percent = Math.round((done / Math.max(1, total)) * 100);
   framesGraphic.setAttribute("aria-valuenow", String(percent));
   framesGraphic.setAttribute("aria-valuetext", `${done} of ${total} frames captured`);
-  frameCount.textContent = `${total} ${total === 1 ? "frame" : "frames"}`;
+  frameCount.textContent = `${total} ${total === 1 ? "frame" : "frames"}` +
+    (metrics ? ` · ${metrics.viewportWidth.toLocaleString()} px wide` : "");
 }
 
 function clearFrames() {
@@ -273,6 +296,7 @@ async function readPage() {
   pageHeight.textContent = "—";
   clearFrames();
   pageHost.textContent = host((tab && tab.url) || "");
+  pageHost.title = (tab && tab.title) || "";
 
   if (!tab || !Number.isInteger(tab.id) || !/^https?:|^file:/.test(tab.url || "")) {
     resetMiniature();
@@ -305,7 +329,13 @@ async function readPage() {
     resetMiniature();
 
     if (metrics.innerScroller) {
-      pageHeight.textContent = "—";
+      // The window does not scroll: capture what is on screen as one frame.
+      pageHeight.textContent = `${metrics.height.toLocaleString()} px`;
+      renderFrames(1, 0);
+      sizeMiniature(metrics.viewportWidth, metrics.height);
+      renderMiniature(metrics.height, metrics.viewportHeight, [], 1);
+      captureButton.disabled = false;
+      showCurrentView(run);
       setStatus(
         "issue",
         "This page scrolls inside a box, not the window.",
@@ -334,6 +364,7 @@ async function readPage() {
     sizeMiniature(metrics.viewportWidth, metrics.height);
     renderMiniature(metrics.height, metrics.viewportHeight, [], frames);
     captureButton.disabled = false;
+    showCurrentView(run);
     if (restored) {
       setStatus("ok", "An interrupted capture had left this page changed. It is put back.", "Ready to capture again; nothing leaves this browser.");
     } else {
@@ -577,7 +608,7 @@ function assertNotStopped() {
 }
 
 async function capturePage() {
-  if (!tab || !metrics || metrics.innerScroller || metrics.tooLarge || capturing) return;
+  if (!tab || !metrics || metrics.tooLarge || capturing) return;
   capturing = true;
   stopRequested = false;
   releaseOutput();
@@ -600,18 +631,33 @@ async function capturePage() {
   }
 
   // The background puts the page back if this popup closes mid-capture.
+  // Chrome stops an idle background after about 30 seconds, which drops this
+  // connection; a dropped connection must never stop a capture, so every
+  // message goes through tell(), which reconnects first.
+  const job = { type: "capture-start", tabId: tab.id, scrollX: metrics.scrollX, scrollY: metrics.scrollY };
   let port = null;
-  try {
-    port = chrome.runtime.connect({ name: "tallframe-capture" });
-    port.postMessage({
-      type: "capture-start",
-      tabId: tab.id,
-      scrollX: metrics.scrollX,
-      scrollY: metrics.scrollY
-    });
-  } catch {
-    port = null;
-  }
+  const openPort = () => {
+    try {
+      const opened = chrome.runtime.connect({ name: "tallframe-capture" });
+      opened.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        if (port === opened) port = null;
+      });
+      opened.postMessage(job);
+      port = opened;
+    } catch {
+      port = null;
+    }
+  };
+  const tell = (message) => {
+    try {
+      if (!port) openPort();
+      port?.postMessage(message);
+    } catch {
+      port = null;
+    }
+  };
+  openPort();
 
   const frames = [];
   let rereadAfter = null;
@@ -634,6 +680,7 @@ async function capturePage() {
       warm = await positionPage(Math.min(warm.scrollY + warm.viewportHeight, bottom), false);
       await delay(250);
       await assertStillOnTab();
+      tell({ type: "capture-progress" });
       setStatus("busy", "Preparing the page", `Step ${step + 2} of ${frameTotal(warm.totalHeight, warm.viewportHeight)}. Scrolling through once so lazy images and reveal effects load.`);
     }
     warm = await positionPage(0, false);
@@ -664,7 +711,7 @@ async function capturePage() {
         format: "png"
       });
       frames.push({ url, scrollY: latestMetrics.scrollY });
-      port?.postMessage({ type: "capture-progress" });
+      tell({ type: "capture-progress" });
 
       if (index === 0) scale = (await loadImage(url)).height / latestMetrics.viewportHeight;
       // Fail as soon as the page is too large rather than after every frame.
@@ -717,12 +764,13 @@ async function capturePage() {
     else showError("Couldn’t capture this page.", error instanceof Error ? error.message : "The page changed while Tallframe was capturing it.");
   } finally {
     await restorePage();
+    tell({ type: "capture-end" });
     try {
-      port?.postMessage({ type: "capture-end" });
       port?.disconnect();
     } catch {
       // The background was already gone; restorePage above did the work.
     }
+    port = null;
     capturing = false;
     captureButton.textContent = "Capture full page";
     if (rereadAfter) {
@@ -771,9 +819,10 @@ againButton.addEventListener("click", () => {
   readPage();
 });
 
-// saveAs is left to the user's own Chrome setting ("Ask where to save each
-// file"): a save dialog would close a popup and the blob with it. The blob is
-// kept until Chrome reports the download complete or interrupted.
+// The Save-as dialog is used in the side panel only: in a popup it would close
+// the popup and the blob with it, so there Chrome's own setting ("Ask where to
+// save each file") decides. The blob is kept until Chrome reports the download
+// complete or interrupted.
 let downloadInFlight = null;
 
 function downloadFinished(id) {
@@ -803,17 +852,21 @@ downloadButton.addEventListener("click", async () => {
     const id = await chrome.downloads.download({
       url,
       filename: safeFilename(tab.title || "full-page"),
-      saveAs: false
+      saveAs: document.documentElement.dataset.surface === "panel"
     });
     downloadInFlight = { id, url };
     const result = await downloadFinished(id);
     if (result.state === "complete") {
-      setStatus("ok", "Saved to your Downloads folder.", "Capture again for a fresh image, or download another copy.");
+      setStatus("ok", "Saved.", "Capture again for a fresh image, or download another copy.");
     } else {
       showError("Chrome could not save this PNG.", result.error ? `Chrome reported: ${result.error}. Try Download PNG again.` : "Try Download PNG again.");
     }
   } catch (error) {
-    showError("Chrome could not save this PNG.", error?.message || "Try Download PNG again.");
+    if (/cancel/i.test(error?.message || "")) {
+      setStatus("ok", "Save cancelled.", "Press Download PNG when you want to save it.");
+    } else {
+      showError("Chrome could not save this PNG.", error?.message || "Try Download PNG again.");
+    }
   } finally {
     downloadInFlight = null;
     downloadButton.disabled = false;

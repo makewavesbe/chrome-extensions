@@ -26,11 +26,6 @@ const viewTabs = [...document.querySelectorAll('[role="tab"]')];
 const SELF_ID = chrome.runtime.id;
 const ISOLATION_KEY = "isolationTest";
 const MAX_EXT_CELLS = 48;
-// Outside a test a row switch only arms on the first press; it disarms after
-// this long, and a second press sooner than CONFIRM_GUARD_MS is ignored as
-// the tail of a double-click.
-const CONFIRM_WINDOW_MS = 4000;
-const CONFIRM_GUARD_MS = 400;
 
 let activeTabId = null;
 let activeTabUrl = "";
@@ -245,7 +240,18 @@ function extensionRow(item, id, { withReach = true, readOnly = false } = {}) {
   srState.className = "sr-only";
   srState.textContent = `${stateLabel(item.state)}: `;
   name.append(srState, shortName(item.label));
-  row.append(name);
+  const main = document.createElement("span");
+  main.className = "ext-main";
+  main.append(name);
+  if (withReach) {
+    // The permission summary and where it came from, as before the redesign.
+    const detail = document.createElement("span");
+    detail.className = "ext-detail muted";
+    detail.textContent = [item.value, item.note].filter(Boolean).join(" · ");
+    detail.title = detail.textContent;
+    main.append(detail);
+  }
+  row.append(main);
 
   if (withReach) {
     const reach = document.createElement("span");
@@ -364,7 +370,12 @@ function render() {
 
     const otherCount = others.reduce((sum, group) => sum + group.items.length, 0);
     othersFold.hidden = otherCount === 0;
-    othersSummary.textContent = `${otherCount} other${otherCount === 1 ? "" : "s"} look${otherCount === 1 ? "s" : ""} fine`;
+    const countIn = (key) => others.find((group) => group.key === key)?.items.length || 0;
+    othersSummary.textContent = [
+      `${otherCount} other${otherCount === 1 ? "" : "s"}`,
+      countIn("interferes") ? `${countIn("interferes")} may interfere with sites` : "",
+      countIn("disabled") ? `${countIn("disabled")} disabled` : ""
+    ].filter(Boolean).join(" · ");
     otherGroups.replaceChildren(
       ...others.map((group) =>
         groupBlock(
@@ -478,7 +489,6 @@ function syncIsolationCard() {
   const running = Boolean(isolation);
   const mode = cardMode();
   isolationBar.dataset.state = running ? "running" : "idle";
-  copyReportButton.hidden = running;
   refreshButton.hidden = running;
   question.hidden = true;
   questionText.hidden = true;
@@ -783,39 +793,8 @@ async function endTestAnyway() {
   await refreshAll();
 }
 
-const armedToggles = new Map();
-
-function disarmToggle(control) {
-  const armed = armedToggles.get(control);
-  if (armed) window.clearTimeout(armed.timer);
-  armedToggles.delete(control);
-  control.dataset.confirm = "false";
-  control.setAttribute("aria-label", control.dataset.baseLabel || "");
-}
-
-// Outside a test nothing restores an extension, so the first press only
-// arms the switch ("Disable?") and a second, deliberate press acts.
+// A switch acts on one press, as before. It is reversible: press again.
 function handleToggle(control, item) {
-  if (isolation) {
-    toggleExtension(item).catch(() => {});
-    return;
-  }
-  const armed = armedToggles.get(control);
-  if (!armed) {
-    control.dataset.baseLabel = control.getAttribute("aria-label") || "";
-    control.dataset.confirm = "true";
-    control.setAttribute(
-      "aria-label",
-      `${item.enabled ? "Disable" : "Enable"} ${item.label}? Press again to confirm`
-    );
-    armedToggles.set(control, {
-      at: Date.now(),
-      timer: window.setTimeout(() => disarmToggle(control), CONFIRM_WINDOW_MS)
-    });
-    return;
-  }
-  if (Date.now() - armed.at < CONFIRM_GUARD_MS) return;
-  disarmToggle(control);
   toggleExtension(item).catch(() => {});
 }
 

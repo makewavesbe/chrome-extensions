@@ -57,9 +57,12 @@ function selectedTypes() {
   );
 }
 
+// Host with its port, and the scheme when it is not https: clearing is per
+// origin, so localhost:3000 and localhost:8080 must read differently.
 function hostOf(value) {
   try {
-    return new URL(value).hostname;
+    const url = new URL(value);
+    return (url.protocol === "https:" ? "" : `${url.protocol}//`) + url.host;
   } catch {
     return "";
   }

@@ -96,6 +96,19 @@
   border-top: 0.5px solid var(--hairline);
 }
 
+.ext-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ext-detail {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
 .ext-name {
   flex: 1;
   min-width: 0;
@@ -281,4 +294,8 @@ details[open] > summary .chevron {
 .ext-toggle:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.ext-main > .ext-name {
+  flex: none;
 }

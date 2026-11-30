@@ -173,6 +173,21 @@
   white-space: nowrap;
 }
 
+.matches .match-label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.matches .match-value {
+  overflow: hidden;
+  color: var(--muted, #888);
+  font-size: 0.85em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .matches .hint {
   padding-top: 4px;
   padding-bottom: 8px;

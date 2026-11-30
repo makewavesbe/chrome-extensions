@@ -112,3 +112,8 @@
   margin-top: 3px;
   padding: 0;
 }
+
+.mini-view {
+  z-index: 1;
+  animation: fade-in var(--t-slow) ease-out both;
+}

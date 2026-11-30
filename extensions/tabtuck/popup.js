@@ -141,7 +141,9 @@ function createTabRow(tab) {
       ? "deep sleep"
       : "asleep"
     : tab.active
-      ? "in view"
+      ? !tab.canSleep && !tab.notChecked && tab.note
+        ? `in view · ${tab.note}`
+        : "in view"
       : tab.canSleep
         ? ""
         : tab.notChecked
@@ -154,6 +156,23 @@ function createTabRow(tab) {
     end.append(note);
   }
   if (tab.sleeping) {
+    // The title goes to the tab: wakes it, switches to it, focuses its window.
+    title.tabIndex = 0;
+    title.setAttribute("role", "button");
+    title.setAttribute("aria-label", `Open ${tab.title} and wake it`);
+    title.style.cursor = "pointer";
+    const open = async () => {
+      const result = await send("wakeTab", { tabId: tab.id, activate: true });
+      if (!result?.woke) showToast(result?.error || "This tab could not be opened");
+      await refresh();
+    };
+    title.addEventListener("click", open);
+    title.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    });
     end.append(
       mini("Wake", `wake-${tab.id}`, `Wake ${tab.title}`, async () => {
         const result = await send("wakeTab", { tabId: tab.id, activate: false });
@@ -331,7 +350,8 @@ function render(next) {
   const asleepHere = rows.filter((row) => row.sleeping).length;
 
   $("#sleeping-count").textContent = String(asleepHere);
-  $("#hero-note").textContent = `of ${rows.length} tab${rows.length === 1 ? "" : "s"} in this window`;
+  $("#hero-note").textContent = `of ${rows.length} tab${rows.length === 1 ? "" : "s"} here · ${next.totals.eligible} ready to sleep`;
+  $("#hero-note").title = "Ready to sleep counts the tabs of all your windows.";
   // The host of the page in view; empty on a browser page.
   $("#hero-host").textContent = current?.host || "";
   renderTabStrip(next.windowTabs);

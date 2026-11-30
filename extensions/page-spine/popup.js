@@ -265,10 +265,12 @@ async function scan() {
     setCount(scanResult.totalCount);
     renderRhythm(scanResult.headings);
     setStatus(
-      scanResult.issueCount ? "issue" : "ok",
+      scanResult.issueCount ? "issue" : scanResult.totalCount ? "ok" : "empty",
       scanResult.issueCount
         ? `${scanResult.issueCount} issue${scanResult.issueCount === 1 ? "" : "s"}`
-        : "No issues"
+        : scanResult.totalCount
+          ? "No issues"
+          : "No headings"
     );
     render();
   } catch (error) {

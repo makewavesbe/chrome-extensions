@@ -497,6 +497,7 @@ function render() {
   // Required properties missing, across all items (an entry that is not an
   // object has no property to name, so it is not counted here).
   let missing = 0;
+  let optional = 0;
   validated = extracted.entities.map((entity) => {
     // Microdata has no @context, so the @context check is JSON-LD only. A
     // @graph node inherits the graph's @context for the check, not for display.
@@ -509,6 +510,7 @@ function render() {
     missing += result.issues.filter(
       (issue) => issue.level === "err" && issue.names && issue.names.length
     ).length;
+    optional += result.issues.filter((issue) => issue.level === "suggest").length;
     return { entity, result };
   });
   setCount(validated.length);
@@ -541,9 +543,10 @@ function render() {
     extracted.parseErrors.length || validated.some(({ result }) => errorCount(result));
   setStatus(
     anyError ? "error" : "ok",
-    missing
+    (missing
       ? `${missing} required propert${missing === 1 ? "y" : "ies"} missing`
-      : "Nothing required is missing"
+      : "Nothing required is missing") +
+      (optional ? ` · ${optional} optional` : "")
   );
   document.getElementById("copy-all").disabled = false;
 }
@@ -673,7 +676,12 @@ entityTabs.addEventListener("keydown", (event) => {
 });
 
 document.getElementById("copy-all").addEventListener("click", async () => {
-  const payload = extracted.entities.map((x) => x.data);
+  // A @graph node is copied with the graph's @context so it stands alone.
+  const payload = extracted.entities.map((x) =>
+    x.graphContext && x.data && typeof x.data === "object" && !Array.isArray(x.data) && !x.data["@context"]
+      ? { "@context": x.graphContext, ...x.data }
+      : x.data
+  );
   try {
     const json = JSON.stringify(payload, null, 2);
     await navigator.clipboard.writeText(json);

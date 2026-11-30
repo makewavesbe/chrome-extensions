@@ -26,6 +26,12 @@
   --ac-text: color-mix(in srgb, var(--ac-ink) 88%, #000);
   --shadow: rgba(0, 0, 0, 0.16);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion: one vocabulary for all twelve. Feedback is fast, entrances are
+     short and small, nothing bounces. */
+  --t-fast: 140ms;
+  --t: 220ms;
+  --t-slow: 320ms;
+  --rise: 6px;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
@@ -781,7 +787,176 @@ html[data-surface="panel"] .hero-pin {
   transform: translate(-50%, 0);
 }
 
+/* ---------- Motion ----------
+   Everything here moves only opacity and transform, and only when the visitor
+   has not asked for reduced motion. Content is never hidden without motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--rise));
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes grow-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  /* Opening the popup: the result first, then what is under it, then the bar. */
+  .shell > * {
+    animation: rise-in var(--t) var(--ease-out) both;
+  }
+
+  .shell > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+
+  .shell > :nth-child(3) {
+    animation-delay: 70ms;
+  }
+
+  .shell > :nth-child(n + 4) {
+    animation-delay: 100ms;
+  }
+
+  .shell > .bar {
+    animation-delay: 120ms;
+  }
+
+  .hero-graphic {
+    animation: fade-in var(--t-slow) var(--ease-out) 120ms both;
+  }
+
+  /* A view that is switched to (a tab, a second screen). */
+  [role="tabpanel"]:not([hidden]),
+  .view-in {
+    animation: rise-in var(--t) var(--ease-out) both;
+  }
+
+  /* One row that arrives because of something the user did. Put .row-in on
+     that row only; never on a whole list that is being redrawn. */
+  .row-in {
+    animation: rise-in var(--t) var(--ease-out) both;
+  }
+
+  /* Something that opens from a control: a menu, an evidence block. */
+  .pop-in {
+    animation: grow-in var(--t-fast) var(--ease-out) both;
+    transform-origin: top right;
+  }
+
+  /* A value that just changed. */
+  .swap-in {
+    animation: fade-in var(--t) var(--ease-out) both;
+  }
+
+  .seg button,
+  .tabs button,
+  .mini,
+  .more,
+  .bar-round,
+  .hero-pin {
+    transition:
+      background-color var(--t-fast) var(--ease-out),
+      color var(--t-fast) var(--ease-out),
+      box-shadow var(--t-fast) var(--ease-out),
+      opacity var(--t-fast) var(--ease-out),
+      transform var(--t-fast) var(--ease-out);
+  }
+
+  .mini:active:not(:disabled),
+  .more:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  .hero {
+    transition:
+      background var(--t) var(--ease-out),
+      color var(--t) var(--ease-out);
+  }
+
+  .trow,
+  .row {
+    transition: background-color var(--t-fast) var(--ease-out);
+  }
+
+  /* Second screens, menus and folded blocks: they animate whenever they are
+     shown, without any script, because showing them restarts the animation. */
+  .view:not([hidden]) {
+    animation: rise-in var(--t) var(--ease-out) both;
+  }
+
+  [role="menu"]:not([hidden]) {
+    animation: grow-in var(--t-fast) var(--ease-out) both;
+    transform-origin: top right;
+  }
+
+  details[open] > :not(summary) {
+    animation: rise-in var(--t) var(--ease-out) both;
+  }
+
+  /* Pressing a main button gives way a little. */
+  .bar-primary,
+  .bar .glass,
+  .bar button {
+    transition:
+      background-color var(--t-fast) var(--ease-out),
+      color var(--t-fast) var(--ease-out),
+      opacity var(--t-fast) var(--ease-out),
+      transform var(--t-fast) var(--ease-out);
+  }
+
+  .bar-primary:active:not(:disabled),
+  .bar-round:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .hero-number {
+    animation: rise-in var(--t-slow) var(--ease-out) 60ms both;
+  }
+
+  /* Open and close by height without animating height itself: put the content
+     in .fold > .fold-inner and toggle .is-open on .fold. */
+  .fold {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--t) var(--ease-out);
+  }
+
+  .fold.is-open {
+    grid-template-rows: 1fr;
+  }
+
+  .fold-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .fold {
+    display: grid;
+    grid-template-rows: 0fr;
+  }
+
+  .fold.is-open {
+    grid-template-rows: 1fr;
+  }
+
+  .fold-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
   *,
   *::before,
   *::after {

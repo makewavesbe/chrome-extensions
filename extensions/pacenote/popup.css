@@ -767,3 +767,61 @@ textarea.input {
 .test-error .mini {
   margin-left: 6px;
 }
+
+/* Saved pages: one row per page, the whole row opens it. */
+.page-item {
+  padding: 0;
+}
+
+.page-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px var(--i);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--t-fast) ease-out;
+}
+
+.page-row:hover,
+.page-row[aria-current="true"] {
+  background: color-mix(in srgb, var(--control) 55%, transparent);
+}
+
+.page-row:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+
+.page-row .run-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-notes {
+  font-style: italic;
+}
+
+#more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#more-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: none;
+}
+
+#run-form .hint-line {
+  margin: 0 0 6px;
+}

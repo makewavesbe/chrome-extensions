@@ -164,3 +164,33 @@
 #advice {
   padding-top: 2px;
 }
+
+/* Motion: the route is drawn stop by stop, the way the navigation happened. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes segment-grow {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  .stop {
+    animation: rise-in var(--t) var(--ease-out) both;
+    animation-delay: calc(var(--n, 0) * 45ms);
+  }
+
+  .hop-segment {
+    transform-origin: left center;
+    animation: segment-grow var(--t-slow) var(--ease-out) both;
+    animation-delay: calc(var(--n, 0) * 70ms);
+  }
+
+  .hop-segment span {
+    animation: fade-in var(--t) var(--ease-out) both;
+    animation-delay: calc(var(--n, 0) * 70ms + 160ms);
+  }
+
+  .hop-node {
+    animation: grow-in var(--t) var(--ease-out) both;
+    animation-delay: calc(var(--n, 0) * 70ms);
+  }
+}
