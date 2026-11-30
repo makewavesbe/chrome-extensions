@@ -1,15 +1,20 @@
-const statusChip = document.querySelector(".status-chip");
+const statusChip = document.querySelector(".hero");
 const statusText = document.getElementById("status");
 const pathList = document.getElementById("path");
 const pageHost = document.getElementById("page-host");
 const hopCount = document.getElementById("hop-count");
 const totalTime = document.getElementById("total-time");
+const hopWord = document.getElementById("hop-word");
+const hopPath = document.getElementById("hop-path");
 const copyButton = document.getElementById("copy");
 const toast = document.getElementById("toast");
 
 let tabId = null;
 let trace = null;
 let toastTimer = null;
+let initRun = 0;
+
+const MAX_PATH_SEGMENTS = 6;
 
 function setStatus(state, label) {
   statusChip.dataset.state = state;
@@ -24,10 +29,11 @@ function host(url) {
   }
 }
 
+// The scheme stays visible: an http → https hop has the same host and path.
 function compactUrl(url) {
   try {
     const parsed = new URL(url);
-    return `${parsed.pathname}${parsed.search}${parsed.hash}` || "/";
+    return `${parsed.protocol}//…${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return url;
   }
@@ -47,9 +53,45 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("is-open"), 1800);
 }
 
+function setTotal(ms) {
+  totalTime.textContent = Number.isFinite(ms) ? ` · ${formatTime(ms)}` : "";
+}
+
+function setHopCount(count) {
+  hopCount.textContent = count === null ? "—" : String(count);
+  hopWord.textContent = count === 1 ? "hop" : "hops";
+}
+
+function renderPath(hops, error) {
+  hopPath.replaceChildren();
+  if (!hops.length) return;
+  const shown = hops.slice(0, MAX_PATH_SEGMENTS);
+  const node = () => {
+    const dot = document.createElement("span");
+    dot.className = "hop-node";
+    return dot;
+  };
+  hopPath.append(node());
+  shown.forEach((hop, index) => {
+    const isLast = index === hops.length - 1;
+    const segment = document.createElement("span");
+    segment.className = "hop-segment";
+    segment.dataset.state = codeState(hop.statusCode, isLast && error);
+    const label = document.createElement("span");
+    label.textContent =
+      index === shown.length - 1 && hops.length > shown.length
+        ? `+${hops.length - shown.length + 1}`
+        : isLast && error
+          ? "!"
+          : hop.statusCode || "…";
+    segment.append(label);
+    hopPath.append(segment, node());
+  });
+}
+
 function empty(title, note) {
   const item = document.createElement("li");
-  item.className = "empty-state glass";
+  item.className = "empty";
   const strong = document.createElement("strong");
   strong.textContent = title;
   const span = document.createElement("span");
@@ -69,8 +111,9 @@ function codeState(code, error) {
 function render() {
   pathList.replaceChildren();
   if (!trace || !trace.hops.length) {
-    hopCount.textContent = "0";
-    totalTime.textContent = "—";
+    setHopCount(0);
+    setTotal(NaN);
+    renderPath([], null);
     copyButton.disabled = true;
     setStatus("empty", "No trace yet");
     pathList.append(
@@ -84,26 +127,32 @@ function render() {
 
   trace.hops.forEach((hop, index) => {
     const item = document.createElement("li");
-    item.className = "hop glass";
-    item.style.setProperty("--delay", `${Math.min(index, 8) * 40}ms`);
+    item.className = "hop row";
 
     const code = document.createElement("span");
     const isFinalError = index === trace.hops.length - 1 && trace.error;
-    code.className = `code ${codeState(hop.statusCode, isFinalError)}`.trim();
+    code.className = "chip";
+    code.dataset.state = codeState(hop.statusCode, isFinalError);
     code.textContent = isFinalError ? "!" : hop.statusCode || "…";
 
     const copy = document.createElement("span");
-    copy.className = "hop-copy";
+    copy.className = "row-main";
     const hostname = document.createElement("span");
-    hostname.className = "hop-host";
+    hostname.className = "row-title";
     hostname.textContent = host(hop.url);
     const url = document.createElement("span");
-    url.className = "hop-url";
+    url.className = "row-sub";
     url.textContent = compactUrl(hop.url);
     copy.append(hostname, url);
+    if (/internal redirect/i.test(hop.statusLine || "")) {
+      const note = document.createElement("span");
+      note.className = "row-sub hop-note";
+      note.textContent = "Chrome's own HTTPS upgrade, not sent by the server";
+      copy.append(note);
+    }
 
     const timing = document.createElement("span");
-    timing.className = "hop-time";
+    timing.className = "row-end";
     timing.textContent = formatTime(
       hop.endedAt && hop.startedAt ? hop.endedAt - hop.startedAt : NaN
     );
@@ -115,42 +164,51 @@ function render() {
   const redirects = trace.hops.filter(
     (hop) => hop.statusCode >= 300 && hop.statusCode < 400
   ).length;
-  hopCount.textContent = String(trace.hops.length);
-  totalTime.textContent = formatTime(
-    trace.completedAt ? trace.completedAt - trace.startedAt : NaN
-  );
+  setHopCount(trace.hops.length);
+  setTotal(trace.completedAt ? trace.completedAt - trace.startedAt : NaN);
+  renderPath(trace.hops, trace.error);
   copyButton.disabled = false;
   if (trace.error) {
     setStatus("issue", "Navigation error");
   } else if (redirects) {
-    setStatus("busy", `${redirects} redirect${redirects === 1 ? "" : "s"}`);
+    setStatus("ok", `${redirects} redirect${redirects === 1 ? "" : "s"}`);
   } else {
     setStatus("ok", "Direct");
   }
 }
 
 async function init() {
+  const run = ++initRun;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (run !== initRun) return;
   tabId = tab && tab.id;
   pageHost.textContent = host((tab && tab.url) || "");
   if (tabId === undefined || tabId === null) {
     setStatus("issue", "Unavailable");
+    setHopCount(null);
+    setTotal(NaN);
+    renderPath([], null);
     pathList.replaceChildren(empty("No active tab", "Open a normal website and try again."));
     return;
   }
-  trace = await chrome.runtime.sendMessage({ type: "get-trace", tabId });
+  const answer = await chrome.runtime.sendMessage({ type: "get-trace", tabId });
+  if (run !== initRun) return;
+  trace = answer;
   render();
 }
 
 document.getElementById("reload").addEventListener("click", async () => {
   if (tabId === null) return;
-  await chrome.runtime.sendMessage({ type: "clear-trace", tabId });
+  // A plain reload requests the final address, so the redirects that led here
+  // would not happen again. Start from the first address of the chain instead.
+  const firstUrl = trace?.hops?.[0]?.url;
   setStatus("busy", "Tracing");
-  pathList.replaceChildren(
-    empty("Reloading this page", "Rediradar is recording the new navigation path.")
-  );
   try {
-    await chrome.tabs.reload(tabId);
+    if (firstUrl && /^https?:/i.test(firstUrl)) {
+      await chrome.tabs.update(tabId, { url: firstUrl });
+    } else {
+      await chrome.tabs.reload(tabId);
+    }
   } catch {
     init();
   }

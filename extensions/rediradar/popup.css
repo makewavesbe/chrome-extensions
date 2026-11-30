@@ -1,114 +1,67 @@
-.utility-bar {
-  color: var(--muted);
-  font-size: 10px;
+:root {
+  --ac: #e08a00;
+  /* White text needs a brown this dark to be readable on orange, so this
+     extension keeps the bright amber and puts dark text on it instead. */
+  --ac-ink: #f09a0a;
+  --on-ac: #231500;
 }
 
-.utility-bar > span {
-  white-space: nowrap;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ac-ink: #f5a623;
+  }
 }
 
-.utility-bar b {
-  color: var(--text);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.utility-bar .button {
-  min-height: 34px;
-  padding-inline: 11px;
-  font-size: 10px;
-}
-
-.path-list {
+/* The redirect chain drawn as a path: one segment per request, labelled with
+   the status code that request returned. */
+.hop-path {
   display: flex;
-  max-height: 430px;
-  flex-direction: column;
-  gap: 6px;
-  margin: 9px 0 0;
-  padding: 0 1px 1px;
-  overflow-y: auto;
-  list-style: none;
-  scrollbar-width: thin;
-}
-
-.hop {
-  position: relative;
-  display: grid;
-  min-height: 58px;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 15px;
-  animation: item-in 250ms var(--ease-out) both;
-  animation-delay: var(--delay, 0ms);
+  height: 20px;
 }
 
-.hop:not(:last-child)::after {
+.hop-path:empty {
+  display: none;
+}
+
+.hop-node {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--hero-solid);
+}
+
+.hop-segment {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  background: var(--hero-soft);
+}
+
+.hop-segment span {
   position: absolute;
-  z-index: -1;
-  bottom: -8px;
-  left: 26px;
-  width: 2px;
-  height: 10px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--accent) 38%, transparent);
-  content: "";
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--on-ac);
+  color: var(--ac-ink);
+  font: 600 11px/1.45 var(--mono);
 }
 
-.code {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 11px;
-  color: var(--muted-strong);
-  background: var(--control);
-  font-size: 9px;
-  font-weight: 780;
-  font-variant-numeric: tabular-nums;
+.hop-segment[data-state="error"] span {
+  background: #b3141d;
+  color: #fff;
 }
 
-.code.redirect {
-  color: var(--amber);
-  background: color-mix(in srgb, var(--amber) 12%, var(--glass-strong));
+.hop .chip {
+  min-width: 34px;
+  text-align: center;
 }
 
-.code.ok {
-  color: var(--green);
-  background: color-mix(in srgb, var(--green) 12%, var(--glass-strong));
-}
-
-.code.error {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 11%, var(--glass-strong));
-}
-
-.hop-copy {
-  min-width: 0;
-}
-
-.hop-host,
-.hop-url {
+.hop .row-title,
+.hop .row-sub {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hop-host {
-  font-size: 11px;
-  font-weight: 690;
-}
-
-.hop-url {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 9px;
-}
-
-.hop-time {
-  color: var(--muted);
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
 }
