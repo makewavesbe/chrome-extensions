@@ -265,12 +265,14 @@ function render(next) {
 
   $("#sleeping-count").textContent = String(asleepHere);
   $("#hero-note").textContent = `of ${rows.length} tab${rows.length === 1 ? "" : "s"} in this window`;
-  $("#hero-host").textContent = current?.host || "Current tab";
+  // The host of the page in view; empty on a browser page.
+  $("#hero-host").textContent = current?.host || "";
   renderTabStrip(next.windowTabs);
 
   rebuildKeepingFocus(windowList, rows.map(createTabRow));
   const others = next.otherSleeping || [];
   otherHeading.hidden = others.length === 0;
+  $("#other-count").textContent = String(others.length);
   otherList.hidden = others.length === 0;
   rebuildKeepingFocus(otherList, others.map(createTabRow));
 
@@ -290,6 +292,7 @@ function render(next) {
   setToggle(controls.site, Boolean(current?.allowlisted));
 
   $("#shelf-view-count").textContent = String(shelfTabs.length);
+  $("#shelf-count").textContent = String(shelfTabs.length);
   $("#wake-all").disabled = next.sleepingTabs.length === 0;
   $("#stash-sleeping").disabled = next.sleepingTabs.length === 0;
   $("#open-all-shelf").disabled = shelfTabs.length === 0;
@@ -346,6 +349,54 @@ viewTabs.forEach((tab, index) => {
 });
 
 $("#library-search").addEventListener("input", renderShelf);
+
+$("#settings-back").addEventListener("click", () => {
+  const windowTab = $("#window-view-tab");
+  selectView(windowTab);
+  windowTab.focus();
+});
+
+// "···" menu: real buttons, arrow keys move, Escape or a click outside
+// closes it and focus goes back to the button that opened it.
+function wireMenu(trigger, menu) {
+  const items = () => [...menu.querySelectorAll('[role="menuitem"]')];
+  const close = (returnFocus = true) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (returnFocus) trigger.focus();
+  };
+  const open = () => {
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    items().find((item) => !item.disabled)?.focus();
+  };
+  trigger.addEventListener("click", () => (menu.hidden ? open() : close()));
+  menu.addEventListener("keydown", (event) => {
+    const enabled = items().filter((item) => !item.disabled);
+    const index = enabled.indexOf(document.activeElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      enabled[(index + step + enabled.length) % enabled.length]?.focus();
+    } else if (event.key === "Tab") {
+      close(false);
+    }
+  });
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest('[role="menuitem"]')) close();
+  });
+  document.addEventListener("click", (event) => {
+    if (!menu.hidden && !menu.contains(event.target) && event.target !== trigger) {
+      close(false);
+    }
+  });
+}
+
+wireMenu($("#shelf-more"), $("#shelf-menu"));
 
 function wireSettingToggle(control, key, messages) {
   control.addEventListener("click", async () => {

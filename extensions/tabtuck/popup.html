@@ -31,32 +31,42 @@
 
       <section class="view" id="window-panel" role="tabpanel" aria-labelledby="window-view-tab">
         <ul class="sheet tab-rows" id="window-list" aria-label="Tabs in this window"></ul>
-        <h2 class="title" id="other-heading" hidden>Other windows</h2>
+        <div class="title-row" id="other-heading" hidden><h2>Other windows</h2><span id="other-count">0</span></div>
         <ul class="sheet tab-rows" id="other-list" aria-labelledby="other-heading" hidden></ul>
       </section>
 
       <section class="view" id="shelf-panel" role="tabpanel" aria-labelledby="shelf-view-tab" hidden>
-        <label class="search-field">
-          <span class="sr-only">Search the Shelf</span>
+        <div class="title-row">
+          <h2 id="shelf-heading">Shelf</h2>
+          <span class="title-end">
+            <span id="shelf-count">0</span>
+            <span class="menu-wrap">
+              <button class="more" id="shelf-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="shelf-menu" aria-label="Shelf actions" title="Shelf actions">···</button>
+              <span class="menu" id="shelf-menu" role="menu" aria-labelledby="shelf-more" hidden>
+                <button id="open-all-shelf" type="button" role="menuitem">Open all</button>
+                <button id="export-shelf" type="button" role="menuitem">Export shelf</button>
+                <button id="stash-sleeping" type="button" role="menuitem">Move sleeping tabs here</button>
+              </span>
+            </span>
+          </span>
+        </div>
+        <label class="search">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <circle cx="8.5" cy="8.5" r="4.75"></circle>
             <path d="m12 12 4 4"></path>
           </svg>
+          <span class="sr-only">Search the Shelf</span>
           <input id="library-search" type="search" placeholder="Search the Shelf" autocomplete="off" />
         </label>
         <div class="sheet">
-          <ul class="tab-rows" id="shelf-list" aria-label="Tabs on the Shelf"></ul>
+          <ul class="tab-rows" id="shelf-list" aria-labelledby="shelf-heading"></ul>
           <p class="sheet-line" id="shelf-empty-state">Nothing on the Shelf yet. Move sleeping tabs here to clear the tab bar.</p>
-        </div>
-        <div class="view-actions">
-          <button class="mini" id="stash-sleeping" type="button">Move sleeping tabs to Shelf</button>
-          <button class="mini" id="export-shelf" type="button">Export shelf</button>
-          <button class="mini" id="open-all-shelf" type="button">Open all</button>
         </div>
         <p class="hint">Shelf items live only in this extension. Export them before you remove TabTuck.</p>
       </section>
 
       <section class="view" id="settings-panel" role="tabpanel" aria-labelledby="settings-view-tab" hidden>
+        <div class="title-row"><h2>Settings</h2><button class="mini" id="settings-back" type="button">Back</button></div>
         <div class="sheet settings">
           <div class="set-row">
             <span class="set-text">
@@ -67,8 +77,7 @@
           </div>
           <div class="set-row">
             <label class="set-text set-name" for="idle-minutes">Sleep after</label>
-            <span class="select-wrap">
-              <select id="idle-minutes">
+            <select class="select" id="idle-minutes">
                 <option value="10">10 minutes</option>
                 <option value="15">15 minutes</option>
                 <option value="30">30 minutes</option>
@@ -76,8 +85,6 @@
                 <option value="120">2 hours</option>
                 <option value="240">4 hours</option>
               </select>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-            </span>
           </div>
           <div class="set-row">
             <span class="set-text">
@@ -93,7 +100,9 @@
             </span>
             <button class="switch" id="site-toggle" type="button" role="switch" aria-label="Keep this site awake" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>
           </div>
-          <h2 class="set-head">Safeguards</h2>
+        </div>
+        <div class="title-row"><h2>Safeguards</h2></div>
+        <div class="sheet settings">
           <div class="set-row">
             <span class="set-text set-name">Protect pinned tabs</span>
             <button class="switch" id="pinned-toggle" type="button" role="switch" aria-label="Protect pinned tabs" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>

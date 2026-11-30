@@ -22,18 +22,16 @@
             <span id="scan-verdict">Scanning</span><span id="scan-detail"></span>
           </span>
         </div>
-        <div class="hero-graphic category-bar" id="category-bar" aria-hidden="true"></div>
+        <div class="hero-graphic tech-cells" id="category-bar" aria-hidden="true"></div>
       </header>
 
-      <label class="search-field" for="technology-search">
+      <div class="search" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6.5"></circle>
           <path d="m16 16 4 4"></path>
         </svg>
-        <span class="sr-only">Filter detected technologies</span>
-        <input id="technology-search" type="search" placeholder="Filter technologies" autocomplete="off" disabled />
-        <kbd aria-hidden="true">⌘K</kbd>
-      </label>
+        <input id="technology-search" type="search" placeholder="Filter technologies" aria-label="Filter detected technologies" aria-keyshortcuts="Meta+K Control+K" autocomplete="off" disabled />
+      </div>
 
       <div id="results" class="results">
         <p class="line">Reading this page…</p>

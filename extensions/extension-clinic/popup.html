@@ -29,12 +29,12 @@
       </div>
 
       <section class="view" id="audit-panel" role="tabpanel" aria-labelledby="audit-view-tab">
-        <div class="sheet" id="signal-groups">
-          <p class="sheet-line">Reading installed extensions…</p>
+        <div class="groups" id="signal-groups">
+          <div class="sheet"><p class="sheet-line">Reading installed extensions…</p></div>
         </div>
-        <details class="sheet fold" id="others-fold" hidden>
-          <summary class="fold-head"><span id="others-summary">Others look fine</span><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
-          <div id="other-groups"></div>
+        <details class="fold" id="others-fold" hidden>
+          <summary class="title-row"><span id="others-summary">Others look fine</span><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
+          <div class="groups" id="other-groups"></div>
         </details>
       </section>
 
@@ -49,11 +49,11 @@
               <button class="answer" id="answer-works" type="button">Works now</button>
             </div>
           </div>
-          <details class="suspects" id="suspects" hidden>
-            <summary class="fold-head"><span id="suspects-summary">Suspects left</span><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
-            <div id="suspect-list"></div>
-          </details>
         </div>
+        <details class="fold" id="suspects" hidden>
+          <summary class="title-row"><span id="suspects-summary">Suspects left</span><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
+          <div class="groups" id="suspect-list"></div>
+        </details>
       </section>
 
       <div class="bar glass">

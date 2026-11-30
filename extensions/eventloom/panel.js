@@ -419,13 +419,14 @@ function createEventCard(record) {
   text.textContent = record.name;
   name.append(text);
   const problems = record.problems || [];
-  problems.slice(0, 2).forEach((problem) => name.append(" ", makeFlag(problem)));
-  if (problems.length > 2) {
-    const more = makeFlag({
-      short: `+${problems.length - 2}`,
-      message: problems.slice(2).map((problem) => problem.message).join("; ")
-    });
-    name.append(" ", more);
+  // One flag with the first reason; the rest are listed in the open data.
+  if (problems.length) name.append(" ", makeFlag(problems[0]));
+  if (problems.length > 1) {
+    const more = document.createElement("span");
+    more.className = "muted event-more";
+    more.textContent = ` +${problems.length - 1}`;
+    more.title = problems.slice(1).map((problem) => problem.message).join("; ");
+    name.append(more);
   }
 
   const layer = document.createElement("span");
@@ -535,7 +536,6 @@ function render() {
   updateTabs();
   updateTagLine();
   elements.exportButton.disabled = state.records.length === 0;
-  elements.liveButton.classList.toggle("is-live", state.live);
 
   const visible = filteredRecords();
   const added = renderTimeline(visible);

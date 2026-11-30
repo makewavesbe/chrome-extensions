@@ -109,6 +109,8 @@ function extensionItem(info, url, selfId) {
     badge: matchesSite ? "This site" : info.enabled ? "" : "Off",
     enabled: info.enabled,
     matchesSite,
+    reach: reachWords(info, matchesSite),
+    reason: flagReason(info),
     flags: assessment.flags,
     action: togglable ? { type: "toggle" } : null
   };
@@ -148,23 +150,68 @@ function stateLabel(state) {
   }[state] || "Information";
 }
 
-function joinAnd(parts) {
-  if (parts.length < 2) return parts.join("");
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+// What an extension can reach, in two or three words.
+const PERMISSION_REACH = [
+  ["debugger", "every page's internals"],
+  ["proxy", "all traffic"],
+  ["userScripts", "page scripts"],
+  ["nativeMessaging", "local programs"],
+  ["management", "other extensions"],
+  ["history", "your history"],
+  ["cookies", "site cookies"],
+  ["webRequest", "network requests"],
+  ["webNavigation", "every navigation"],
+  ["tabs", "all tab addresses"],
+  ["clipboardRead", "the clipboard"],
+  ["bookmarks", "your bookmarks"],
+  ["sessions", "recent tabs"],
+  ["topSites", "top sites"],
+  ["identity", "Google sign-in"],
+  ["downloads", "downloads"],
+  ["browsingData", "browsing data"],
+  ["desktopCapture", "the screen"],
+  ["tabCapture", "tab media"],
+  ["geolocation", "your location"],
+  ["contentSettings", "site settings"],
+  ["privacy", "privacy settings"],
+  ["pageCapture", "saved pages"]
+];
+
+const REWRITES_REQUESTS = [
+  "declarativeNetRequest",
+  "declarativeNetRequestWithHostAccess",
+  "webRequestBlocking",
+  "proxy"
+];
+
+function reachWords(info, matchesSite) {
+  const permissions = info.permissions || [];
+  const hosts = info.hostPermissions || [];
+  if (hasBroadHostAccess(info)) {
+    return permissions.some((permission) => REWRITES_REQUESTS.includes(permission))
+      ? "every site and its requests"
+      : "every site";
+  }
+  if (hosts.length) {
+    if (matchesSite && hosts.length === 1) return "this site only";
+    return `${hosts.length} site${hosts.length === 1 ? "" : "s"}`;
+  }
+  const match = PERMISSION_REACH.find(([permission]) => permissions.includes(permission));
+  return match ? match[1] : "no sites";
 }
 
-// One plain sentence: why this extension needs a look.
-function reasonSentence(item) {
-  const lead =
-    item.installType === "development"
-      ? "Loaded unpacked, so check it is yours."
-      : item.installType === "sideload"
-        ? "Installed by other software, not by you."
-        : "Not a kind Extension Clinic knows.";
-  const shown = item.flags.slice(0, 2);
-  const more = item.flags.length - shown.length;
-  if (!shown.length) return lead;
-  return `${lead} It ${joinAnd(shown)}${more ? ` and ${more} thing${more === 1 ? "" : "s"} more` : ""}.`;
+// The heading a flagged extension is listed under: why it needs a look.
+function flagReason(info) {
+  if (info.installType === "development") return "Loaded unpacked: check these are yours";
+  if (info.installType !== "normal") return "Not from the Chrome Web Store";
+  return hasBroadHostAccess(info)
+    ? "Unknown extension with access to every site"
+    : "Unknown extension with sensitive permissions";
+}
+
+// "Eventloom — Data Layer Inspector" → "Eventloom".
+function shortName(name) {
+  return String(name || "").split(/\s+[—–-]\s+/)[0] || name;
 }
 
 function toggleControl(item, id) {
@@ -186,38 +233,57 @@ function toggleControl(item, id) {
   return control;
 }
 
-// One extension: name, the This site tag, its switch, and one line below.
-function extensionRow(item, id, line, compact = false) {
+// One short line per extension: name, reach, "here", switch.
+function extensionRow(item, id, { withReach = true } = {}) {
   const row = document.createElement("div");
-  row.className = compact ? "ext-row is-compact" : "ext-row";
-  row.dataset.state = item.state;
+  row.className = "ext-row";
 
   const name = document.createElement("span");
   name.className = "ext-name";
+  name.title = item.label;
   const srState = document.createElement("span");
   srState.className = "sr-only";
   srState.textContent = `${stateLabel(item.state)}: `;
-  const label = document.createElement("span");
-  label.textContent = item.label;
-  name.append(srState, label);
-  if (item.badge) {
-    const tag = document.createElement("span");
-    tag.className = "ext-tag";
-    tag.textContent = item.badge;
-    name.append(" ", tag);
-  }
-
-  const sentence = document.createElement("span");
-  sentence.className = "ext-line";
-  sentence.textContent = line;
-
+  name.append(srState, shortName(item.label));
   row.append(name);
+
+  if (withReach) {
+    const reach = document.createElement("span");
+    reach.className = "ext-reach muted";
+    reach.textContent = item.reach;
+    if (item.flags.length) reach.title = item.flags.join(", ");
+    row.append(reach);
+    if (item.matchesSite && item.reach !== "this site only") {
+      const here = document.createElement("span");
+      here.className = "muted";
+      here.textContent = "here";
+      here.title = "Can read or change the site in this tab";
+      row.append(here);
+    }
+  }
   if (item.action) {
     actionItems.set(id, item);
     row.appendChild(toggleControl(item, id));
   }
-  row.append(sentence);
   return row;
+}
+
+// A title-row with the count at its right, then one sheet of rows.
+function groupBlock(title, rows) {
+  const block = document.createElement("section");
+  block.className = "group";
+  const heading = document.createElement("div");
+  heading.className = "title-row";
+  const label = document.createElement("h3");
+  label.textContent = title;
+  const count = document.createElement("span");
+  count.textContent = String(rows.length);
+  heading.append(label, count);
+  const sheet = document.createElement("div");
+  sheet.className = "sheet";
+  sheet.append(...rows);
+  block.append(heading, sheet);
+  return block;
 }
 
 function renderCells() {
@@ -259,36 +325,40 @@ function render() {
 
     groupsRoot.replaceChildren();
     if (flagged) {
+      // Flagged extensions grouped by why: the reason is said once, as the
+      // heading, and the rows stay short.
+      const byReason = new Map();
       flagged.items.forEach((item, index) => {
-        groupsRoot.appendChild(
-          extensionRow(item, `attention-${index}`, reasonSentence(item))
-        );
+        if (!byReason.has(item.reason)) byReason.set(item.reason, []);
+        byReason.get(item.reason).push(extensionRow(item, `attention-${index}`));
       });
+      for (const [reason, rows] of byReason) {
+        groupsRoot.appendChild(groupBlock(reason, rows));
+      }
     } else {
-      groupsRoot.appendChild(
+      const sheet = document.createElement("div");
+      sheet.className = "sheet";
+      sheet.appendChild(
         sheetLine(
           signalGroups.length
             ? "Nothing needs a look. Every extension with broad access is a known kind, like a password manager or a blocker."
             : "No other extensions are installed."
         )
       );
+      groupsRoot.appendChild(sheet);
     }
 
     const otherCount = others.reduce((sum, group) => sum + group.items.length, 0);
     othersFold.hidden = otherCount === 0;
     othersSummary.textContent = `${otherCount} other${otherCount === 1 ? "" : "s"} look${otherCount === 1 ? "s" : ""} fine`;
-    otherGroups.replaceChildren();
-    others.forEach((group) => {
-      const heading = document.createElement("h3");
-      heading.className = "fold-group";
-      heading.textContent = `${group.label} · ${group.items.length}`;
-      otherGroups.appendChild(heading);
-      group.items.forEach((item, index) => {
-        otherGroups.appendChild(
-          extensionRow(item, `${group.key}-${index}`, item.value, true)
-        );
-      });
-    });
+    otherGroups.replaceChildren(
+      ...others.map((group) =>
+        groupBlock(
+          group.label,
+          group.items.map((item, index) => extensionRow(item, `${group.key}-${index}`))
+        )
+      )
+    );
 
     renderSuspects();
   });
@@ -334,18 +404,23 @@ function renderSuspects() {
     return;
   }
   suspectsSummary.textContent = `Suspects left: ${halving.suspects.length}`;
-  const rows = halving.suspects.map((id, index) => {
-    const info = extensions.find((entry) => entry.id === id);
-    if (!info) return sheetLine(`${id} (no longer installed)`);
-    const item = extensionItem(info, activeTabUrl, SELF_ID);
-    return extensionRow(
-      item,
-      `suspect-${index}`,
-      info.enabled ? "On during this step" : "Off during this step",
-      true
-    );
-  });
-  suspectList.replaceChildren(...rows);
+  const offNow = new Set(desiredOff(halving));
+  const rowsFor = (ids, prefix) =>
+    ids.map((id, index) => {
+      const info = extensions.find((entry) => entry.id === id);
+      if (!info) return sheetLine(`${id} is no longer installed`);
+      return extensionRow(extensionItem(info, activeTabUrl, SELF_ID), `${prefix}-${index}`, {
+        withReach: false
+      });
+    });
+  const off = halving.suspects.filter((id) => offNow.has(id));
+  const on = halving.suspects.filter((id) => !offNow.has(id));
+  suspectList.replaceChildren(
+    ...[
+      off.length ? groupBlock("Off for this step", rowsFor(off, "off")) : null,
+      on.length ? groupBlock("Still on", rowsFor(on, "on")) : null
+    ].filter(Boolean)
+  );
 }
 
 function setAnswerLabels(first, second) {
@@ -626,7 +701,8 @@ async function refreshAll() {
 
   extensions = items;
   signalGroups = groupExtensions(items, activeTabUrl, SELF_ID);
-  pageHost.textContent = activeTabUrl ? hostFromUrl(activeTabUrl) : "No web page";
+  // The host of the page in view; empty on a browser page.
+  pageHost.textContent = activeTabUrl ? hostFromUrl(activeTabUrl) : "";
   copyReportButton.disabled = false;
   render();
   updateSummary();

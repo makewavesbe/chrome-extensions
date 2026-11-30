@@ -260,7 +260,7 @@ async function readPage() {
     if (restored) {
       setStatus("ok", "An interrupted capture had left this page changed. It is put back.", "Ready to capture again; nothing leaves this browser.");
     } else {
-      setStatus("ok", `Ready to capture ${frames} ${frames === 1 ? "frame" : "frames"}.`, "Leave the tab alone while it scrolls. Nothing leaves this browser.");
+      setStatus("ok", "Capture scrolls the page one screen at a time.", "Leave the tab alone while it scrolls. Nothing leaves this browser.");
     }
   } catch {
     if (run !== readRun) return;

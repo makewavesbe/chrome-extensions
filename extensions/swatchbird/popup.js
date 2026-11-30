@@ -81,7 +81,9 @@ function showToast(message) {
 function renderHistory() {
   historyRoot.replaceChildren();
   document.getElementById("clear-history").disabled = !history.length;
-  historyWord.textContent = history.length ? "recent" : "Picked colours will appear here.";
+  // The swatches need no caption; the word only stands in for an empty row.
+  historyWord.textContent = "Picked colours will appear here.";
+  historyWord.hidden = history.length > 0;
   if (!history.length) return;
   history.forEach((hex) => {
     const button = document.createElement("button");

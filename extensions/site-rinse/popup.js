@@ -1,6 +1,5 @@
 const hero = document.querySelector(".hero");
 const statusText = document.getElementById("status");
-const originLabel = document.getElementById("origin");
 const heroHost = document.getElementById("hero-host");
 const kindCount = document.getElementById("kind-count");
 const kindCells = [...document.querySelectorAll(".kind")];
@@ -13,6 +12,9 @@ const consequence = document.getElementById("consequence");
 const draftsHint = document.getElementById("drafts-hint");
 
 // Ticked on every new site, when the site has that kind.
+// The hero line reads "3 stored · of 5 kinds".
+const KINDS_STATUS = "of 5 kinds";
+const CONFIRM_STATUS = "press again to confirm";
 const DEFAULT_TICKED = new Set(["localStorage", "cache"]);
 // Second-level labels under which anyone registers a site (co.uk, com.au).
 const PUBLIC_SECOND_LEVELS = new Set([
@@ -125,8 +127,8 @@ function disarm() {
   warning.hidden = true;
   clearButton.dataset.armed = "false";
   clearButton.textContent = `Clear ${kindsLabel(selectedTypes().length)}`;
-  if (hero.dataset.state === "issue" && statusText.textContent === "Confirm") {
-    setStatus("ok", "Ready");
+  if (hero.dataset.state === "issue" && statusText.textContent === CONFIRM_STATUS) {
+    setStatus("ok", KINDS_STATUS);
   }
 }
 
@@ -191,16 +193,14 @@ async function inspect() {
 
   if (tabId === null || !origin) {
     origin = null;
-    originLabel.textContent = "Unavailable on this page";
-    heroHost.textContent = "Current tab";
+    heroHost.textContent = "";
     setUnreadable("—");
     dataTypes.disabled = true;
     updateConsequence();
-    setStatus("empty", "Protected");
+    setStatus("empty", "nothing to clear here");
     return;
   }
 
-  originLabel.textContent = origin;
   heroHost.textContent = hostOf(origin);
   let result = null;
   try {
@@ -274,7 +274,7 @@ async function inspect() {
   dataTypes.disabled = false;
   clearButton.disabled = selectedTypes().length === 0;
   updateConsequence();
-  setStatus("ok", result ? "Ready" : "Ready · counts unavailable");
+  setStatus("ok", result ? KINDS_STATUS : `${KINDS_STATUS} · counts unavailable`);
 }
 
 dataTypes.addEventListener("change", () => {
@@ -289,7 +289,7 @@ function arm(selected) {
   warning.hidden = false;
   clearButton.dataset.armed = "true";
   clearButton.textContent = `Clear ${kindsLabel(selected.length)} for ${hostOf(origin)}`;
-  setStatus("issue", "Confirm");
+  setStatus("issue", CONFIRM_STATUS);
 }
 
 clearButton.addEventListener("click", async () => {
@@ -371,7 +371,7 @@ clearButton.addEventListener("click", async () => {
   clearButton.hidden = true;
   reloadButton.hidden = false;
   dataTypes.disabled = true;
-  setStatus("ok", "Cleared");
+  setStatus("ok", `Cleared ${kindsLabel(selected.length)}`);
   consequence.textContent = `Cleared ${kindsLabel(selected.length)} for ${hostOf(targetOrigin)}. Reload the page to load it fresh.`;
   draftsHint.hidden = true;
   showToast(

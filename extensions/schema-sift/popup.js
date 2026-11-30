@@ -358,9 +358,6 @@ function renderEntity(index) {
       tab.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   });
-  document.querySelectorAll("#type-pills .type-pill").forEach((pill, i) => {
-    pill.setAttribute("aria-pressed", String(i === index));
-  });
   root.replaceChildren();
   extracted.parseErrors.forEach((message) => root.appendChild(note(message, "sheet-note parse-error")));
   if (!item) return;
@@ -434,7 +431,6 @@ function renderTabs() {
 }
 
 /* ---- State + init ---- */
-const MAX_TYPE_PILLS = 4;
 let extracted = { entities: [], parseErrors: [] };
 let validated = [];
 let selectedIndex = 0;
@@ -454,30 +450,17 @@ function setCount(count) {
   document.getElementById("item-word").textContent = count === 1 ? "item" : "items";
 }
 
-// One pill per entity with its @type: solid when it has errors. A pill
-// selects that item's tab.
+// One plain cell per item, solid when it has errors. The tabs below name and
+// select the items; the cells only show how many there are and which fail.
 function renderTypePills() {
   const root = document.getElementById("type-pills");
   root.replaceChildren();
-  validated.slice(0, MAX_TYPE_PILLS).forEach(({ result }, index) => {
-    const pill = document.createElement("button");
-    pill.type = "button";
-    pill.className = "type-pill";
-    pill.dataset.index = String(index);
-    pill.setAttribute("aria-pressed", "false");
-    const errors = errorCount(result);
-    if (errors) pill.dataset.state = "error";
-    pill.textContent = result.type;
-    pill.setAttribute(
-      "aria-label",
-      `Show ${result.type}${errors ? `, ${plural(errors, "error")}` : ""}`
-    );
-    root.appendChild(pill);
+  validated.forEach(({ result }) => {
+    const cell = document.createElement("span");
+    cell.className = "item-cell";
+    if (errorCount(result)) cell.dataset.state = "error";
+    root.appendChild(cell);
   });
-  if (validated.length > MAX_TYPE_PILLS) {
-    const more = span("type-more", `+${validated.length - MAX_TYPE_PILLS}`);
-    root.appendChild(more);
-  }
 }
 
 function pageHost() {
@@ -504,13 +487,15 @@ function plural(count, word) {
 
 function render() {
   const root = document.getElementById("results");
-  let errors = extracted.parseErrors.length;
-  let suggestions = 0;
+  // Required properties missing, across all items (an entry that is not an
+  // object has no property to name, so it is not counted here).
+  let missing = 0;
   validated = extracted.entities.map((entity) => {
     // Microdata has no @context, so the @context check is JSON-LD only.
     const result = window.validateEntity(entity.data, true, entity.format);
-    errors += errorCount(result);
-    suggestions += result.issues.filter((issue) => issue.level === "suggest").length;
+    missing += result.issues.filter(
+      (issue) => issue.level === "err" && issue.names && issue.names.length
+    ).length;
     return { entity, result };
   });
   setCount(validated.length);
@@ -535,14 +520,13 @@ function render() {
 
   renderTabs();
   renderEntity(0);
-  const allComplete = validated.every(({ result }) => isComplete(result));
+  const anyError =
+    extracted.parseErrors.length || validated.some(({ result }) => errorCount(result));
   setStatus(
-    errors ? "error" : "ok",
-    errors || suggestions
-      ? `${plural(errors, "error")} · ${suggestions} optional`
-      : allComplete
-        ? "All complete"
-        : "No errors"
+    anyError ? "error" : "ok",
+    missing
+      ? `${missing} required propert${missing === 1 ? "y" : "ies"} missing`
+      : "Nothing required is missing"
   );
   document.getElementById("copy-all").disabled = false;
 }
@@ -668,16 +652,6 @@ entityTabs.addEventListener("keydown", (event) => {
   renderEntity(next);
   tabs[next].focus();
   tabs[next].scrollIntoView({ block: "nearest", inline: "nearest" });
-});
-
-// The hero pills are the overview: one selects its tab.
-document.getElementById("type-pills").addEventListener("click", (event) => {
-  const pill = event.target.closest(".type-pill");
-  if (!pill) return;
-  const index = Number(pill.dataset.index);
-  renderEntity(index);
-  const tab = document.getElementById(`entity-tab-${index}`);
-  if (tab) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
 
 document.getElementById("copy-all").addEventListener("click", async () => {

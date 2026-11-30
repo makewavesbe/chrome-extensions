@@ -74,24 +74,18 @@
   opacity: 0.8;
 }
 
-.hero-clear {
+/* Clear: the swatch row's one action, a .mini at its right. */
+.hero-mini {
   margin-left: auto;
-  padding: 1px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  font-size: 12px;
-  opacity: 0.8;
-  cursor: pointer;
-}
-
-.hero-clear:hover {
   background: var(--hero-soft);
-  opacity: 1;
+  color: inherit;
 }
 
-.hero-clear:disabled {
+.hero-mini:hover {
+  background: color-mix(in srgb, var(--on-ac) 45%, transparent);
+}
+
+.hero-mini:disabled {
   display: none;
 }
 

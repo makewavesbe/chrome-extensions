@@ -26,22 +26,15 @@
         <div class="hero-graphic event-ticks" id="event-ticks" aria-hidden="true"></div>
       </header>
 
-      <div class="controls" role="group" aria-label="Search the log">
-        <label class="search-field">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="11" cy="11" r="6.5"></circle>
-            <path d="m16 16 4 4"></path>
-          </svg>
-          <span class="sr-only">Search events</span>
-          <input id="search-input" type="search" placeholder="Search events or values" autocomplete="off" spellcheck="false">
-        </label>
-        <label class="layer-field">
-          <span class="sr-only">Data layer</span>
-          <select id="layer-select">
-            <option value="all">All layers</option>
-          </select>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"></path></svg>
-        </label>
+      <div class="search log-search" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5"></circle>
+          <path d="m16 16 4 4"></path>
+        </svg>
+        <input id="search-input" type="search" placeholder="Search events or values" aria-label="Search events" autocomplete="off" spellcheck="false">
+        <select class="select" id="layer-select" aria-label="Data layer">
+          <option value="all">All layers</option>
+        </select>
       </div>
 
       <section class="sheet log" aria-label="Event log">
@@ -73,7 +66,7 @@
           </svg>
         </button>
         <button class="bar-primary" id="live-button" type="button" disabled>
-          <span class="live-mark" aria-hidden="true"></span><span id="live-button-label">Start live</span>
+          <span id="live-button-label">Start live</span>
         </button>
       </div>
     </main>

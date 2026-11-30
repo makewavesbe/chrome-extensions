@@ -18,8 +18,10 @@ const historyEmpty = $("#history-empty");
 const historyDetail = $("#history-detail");
 const compareSection = $("#compare-section");
 const compareCard = $("#compare");
-const chart = $("#chart");
-const chartCaption = $("#chart-caption");
+const pageRunList = $("#page-runs");
+const runsHeading = $("#runs-heading");
+const detailsView = $("#details");
+const siteRow = $("#site-row");
 const issueToggle = $("#issue-toggle");
 const gauges = $("#gauges");
 const summaryRow = $("#summary");
@@ -495,22 +497,31 @@ $("#discard").addEventListener("click", async () => {
 
 // ---------- Views: home and More ----------
 
+function showView(view) {
+  for (const candidate of [homeView, detailsView, moreView]) candidate.hidden = candidate !== view;
+  const more = view === moreView;
+  moreToggle.setAttribute("aria-expanded", String(more));
+  moreToggle.setAttribute("aria-label", more ? "Back to the comparison" : "More: history, import and settings");
+  moreToggle.title = more ? "Back" : "History, import & export, settings";
+  document.querySelector(".shell").scrollTop = 0;
+}
+
 function showMore(tabId = "tab-history") {
-  homeView.hidden = true;
-  moreView.hidden = false;
-  moreToggle.setAttribute("aria-expanded", "true");
-  moreToggle.setAttribute("aria-label", "Back to the comparison");
-  moreToggle.title = "Back";
+  showView(moreView);
   selectTab(tabId);
+  renderHistory();
 }
 
 function showHome() {
-  moreView.hidden = true;
-  homeView.hidden = false;
-  moreToggle.setAttribute("aria-expanded", "false");
-  moreToggle.setAttribute("aria-label", "More: history, import and settings");
-  moreToggle.title = "History, import & export, settings";
+  showView(homeView);
   renderHome();
+}
+
+function showDetails() {
+  showView(detailsView);
+  const heading = detailsView.querySelector("h2");
+  heading.tabIndex = -1;
+  heading.focus();
 }
 
 function selectTab(tabId, focus = false) {
@@ -524,6 +535,11 @@ function selectTab(tabId, focus = false) {
 }
 
 moreToggle.addEventListener("click", () => (moreView.hidden ? showMore() : showHome()));
+issueToggle.addEventListener("click", showDetails);
+$("#details-back").addEventListener("click", () => {
+  showHome();
+  issueToggle.focus();
+});
 $("#back").addEventListener("click", () => {
   showHome();
   moreToggle.focus();
@@ -596,85 +612,174 @@ function renderSites() {
       ? siteOf(current.testedUrl)
       : sites[0] || "";
   }
-  siteSelect.hidden = sites.length < 2;
+  siteRow.hidden = sites.length < 2;
   siteSelect.replaceChildren(...sites.map((key) => el("option", { value: key, selected: key === site }, key)));
 }
 
-function renderHistory() {
-  const rows = sessionsForSite(site);
-  selected = selected.filter((id) => rows.some((session) => session.id === id));
-  historyEmpty.hidden = rows.length > 0;
-  historyList.hidden = rows.length === 0;
-  historyDetail.textContent = rows.length
-    ? `${rows.length} run${rows.length === 1 ? "" : "s"} of ${site}. Tick two runs of one page to compare them.`
-    : "";
-  const multiplePages = new Set(rows.map((session) => pageOf(session.testedUrl))).size > 1;
+// ---------- Run rows (home list and History) ----------
+// One design everywhere: tick box, label and date, the two scores as
+// coloured numbers, and one "···" menu for the row's other actions.
 
-  historyList.replaceChildren(
-    ...rows.map((session) => {
-      const isSelected = selected.includes(session.id);
-      const checkbox = el("input", {
-        type: "checkbox",
-        className: "tick",
-        checked: isSelected,
-        "aria-label": `Select ${session.label || "run"} from ${runTime(session)}`
-      });
-      checkbox.dataset.id = session.id;
-      checkbox.addEventListener("change", () => toggleSelected(session.id, checkbox.checked));
-
-      const perf = PacenoteCompare.FORM_ORDER.filter((key) => session.forms[key]).map((key) =>
-        scorePill(session.forms[key].categories.performance?.score, key === "mobile" ? "M" : "D")
-      );
-
-      const open = session.psiUrl
-        ? el("button", { className: "icon-btn", type: "button", title: "Open in PageSpeed Insights", "aria-label": "Open in PageSpeed Insights" },
-          icon('<path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4" />'))
-        : null;
-      open?.addEventListener("click", () => chrome.tabs.create({ url: session.psiUrl }));
-
-      const pdf = el("button", { className: "icon-btn", type: "button", title: "PDF of this run", "aria-label": "PDF report of this run" },
-        icon('<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5M9 13h6M9 17h4" />'));
-      pdf.addEventListener("click", () => openReport([session.id]));
-
-      const remove = el("button", { className: "icon-btn danger", type: "button", title: "Delete", "aria-label": "Delete this run" },
-        icon('<path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3" />'));
-      remove.addEventListener("click", () => confirmDelete(remove, session));
-
-      return el(
-        "li",
-        { className: "row session", dataset: { selected: String(isSelected), id: session.id } },
-        checkbox,
-        el(
-          "span",
-          { className: "row-main" },
-          el("span", { className: "row-title" }, session.label || "Untitled run"),
-          el("span", { className: "row-sub" },
-            [multiplePages ? pathOf(session.testedUrl) : "", runTime(session), session.notes || ""].filter(Boolean).join(" · ")),
-          el("span", { className: "session-scores" }, perf, toolChips(session))
-        ),
-        el("span", { className: "session-actions" }, open, pdf, remove)
-      );
-    })
-  );
+function scoreFigure(session, key) {
+  const score = formScore(session, key);
+  if (score === null) return null;
+  return el("span", { className: "fig", dataset: { band: scoreBand(score).key }, title: `${FORM_LABEL[key]} performance ${score}` },
+    String(score), el("small", { "aria-hidden": "true" }, key === "mobile" ? "M" : "D"));
 }
 
-// Ticking updates the rows in place, so the focused checkbox keeps focus.
-// Runs of one page become the home view's comparison.
-function toggleSelected(id, on) {
-  selected = selected.filter((candidate) => candidate !== id);
-  if (on) {
-    selected.push(id);
-    if (selected.length > 2) selected.shift();
+function runRow(session) {
+  const checkbox = el("input", {
+    type: "checkbox",
+    className: "tick",
+    checked: selected.includes(session.id),
+    "aria-label": `Compare ${session.label || "Untitled run"} from ${runTime(session)}`
+  });
+  checkbox.dataset.id = session.id;
+  checkbox.addEventListener("change", () => toggleSelected(session.id, checkbox.checked));
+  const tools = sourcesOf(session).filter((tool) => tool !== "psi").map((tool) => PacenoteSources.get(tool).short);
+  const more = el("button", {
+    className: "more",
+    type: "button",
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
+    "aria-label": `Actions for ${session.label || "Untitled run"}`,
+    title: "More actions"
+  }, "···");
+  more.addEventListener("click", () => openMenu(more, [
+    session.psiUrl ? ["Open in PageSpeed Insights", () => chrome.tabs.create({ url: session.psiUrl })] : null,
+    ["Create PDF of this run", () => openReport([session.id])],
+    ["Delete", (item) => confirmDelete(item, session), "danger"]
+  ]));
+  return el("li", { className: "run-row", dataset: { id: session.id, selected: String(selected.includes(session.id)) } },
+    checkbox,
+    el("span", { className: "run-main" },
+      el("span", { className: "run-label" }, session.label || "Untitled run"),
+      el("span", { className: "run-date" }, [runTime(session), ...tools].join(" · "))),
+    el("span", { className: "run-figs" }, scoreFigure(session, "mobile"), scoreFigure(session, "desktop")),
+    more);
+}
+
+// Rebuilds a list only when its runs changed, so ticking keeps focus.
+function fillRuns(list, runs) {
+  const key = runs.map((run) => `${run.id}:${run.label}:${mobileScore(run)}:${formScore(run, "desktop")}:${run.psiUrl ? 1 : 0}`).join(",");
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...runs.map(runRow));
   }
-  for (const box of historyList.querySelectorAll("input.tick")) {
-    const isSelected = selected.includes(box.dataset.id);
-    box.checked = isSelected;
-    box.closest("li").dataset.selected = String(isSelected);
+}
+
+function markTicks() {
+  for (const box of document.querySelectorAll("input.tick")) {
+    const on = selected.includes(box.dataset.id);
+    box.checked = on;
+    box.closest("li").dataset.selected = String(on);
+  }
+}
+
+// History lists every run of the site, grouped by page.
+function renderHistory() {
+  const rows = sessionsForSite(site);
+  historyEmpty.hidden = rows.length > 0;
+  historyDetail.hidden = rows.length === 0;
+  historyDetail.textContent = `${rows.length} run${rows.length === 1 ? "" : "s"} of ${site}. Tick two runs of one page to compare them.`;
+  const pages = new Map();
+  for (const session of rows) {
+    const key = pageOf(session.testedUrl);
+    if (!pages.has(key)) pages.set(key, []);
+    pages.get(key).push(session);
+  }
+  const groupKey = [...pages.keys()].join("|");
+  if (historyList.dataset.key !== groupKey) {
+    historyList.dataset.key = groupKey;
+    historyList.replaceChildren(...[...pages.values()].flatMap((runs) => [
+      el("div", { className: "title-row" }, el("h3", {}, pathOf(runs[0].testedUrl)), el("span", { className: "group-count" })),
+      el("ol", { className: "sheet run-list" })
+    ]));
+  }
+  const lists = [...historyList.querySelectorAll("ol")];
+  const counts = [...historyList.querySelectorAll(".group-count")];
+  [...pages.values()].forEach((runs, index) => {
+    counts[index].textContent = `${runs.length} run${runs.length === 1 ? "" : "s"}`;
+    fillRuns(lists[index], runs);
+  });
+  markTicks();
+}
+
+// Ticking updates the rows in place, so the focused box keeps focus. A third
+// tick replaces the older of the two (by test date).
+function toggleSelected(id, on) {
+  if (!on) {
+    selected = selected.filter((candidate) => candidate !== id);
+  } else if (!selected.includes(id)) {
+    const chosen = chosenRuns();
+    if (chosen.length >= 2) {
+      const [older] = orderPair(chosen[0], chosen[1]);
+      selected = selected.filter((other) => other !== older.id);
+    }
+    selected = [...selected, id];
   }
   const pages = [...new Set(chosenRuns().map((session) => pageOf(session.testedUrl)))];
   if (pages.length === 1) pickedPage = pages[0];
+  markTicks();
   renderSelectionState();
+  if (!homeView.hidden) renderHome();
 }
+
+// ---------- Row menu ----------
+// Real buttons; Escape or a click elsewhere closes it and focus returns.
+
+let openedMenu = null;
+
+function closeMenu(returnFocus = true) {
+  if (!openedMenu) return;
+  const { menu, button } = openedMenu;
+  openedMenu = null;
+  menu.remove();
+  button.setAttribute("aria-expanded", "false");
+  if (returnFocus) button.focus();
+}
+
+function openMenu(button, items) {
+  const wasOpen = openedMenu?.button === button;
+  closeMenu(false);
+  if (wasOpen) return;
+  const menu = el("div", { className: "menu", role: "menu" },
+    items.filter(Boolean).map(([label, action, tone]) => {
+      const item = el("button", { type: "button", role: "menuitem", className: tone || "" }, label);
+      item.addEventListener("click", () => {
+        const keep = action(item);
+        if (keep !== true) closeMenu();
+      });
+      return item;
+    }));
+  menu.addEventListener("keydown", (event) => {
+    const entries = [...menu.querySelectorAll("button")];
+    const index = entries.indexOf(document.activeElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      entries[(index + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length].focus();
+    } else if (event.key === "Tab") {
+      closeMenu(false);
+    }
+  });
+  document.body.append(menu);
+  const box = button.getBoundingClientRect();
+  const below = box.bottom + 4;
+  const top = below + menu.offsetHeight > window.innerHeight - 70 ? box.top - menu.offsetHeight - 4 : below;
+  menu.style.top = `${Math.max(8, top)}px`;
+  menu.style.right = `${Math.max(8, document.documentElement.clientWidth - box.right)}px`;
+  button.setAttribute("aria-expanded", "true");
+  openedMenu = { menu, button };
+  menu.querySelector("button")?.focus();
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (openedMenu && !openedMenu.menu.contains(event.target) && event.target !== openedMenu.button) closeMenu(false);
+});
+document.querySelector(".shell").addEventListener("scroll", () => closeMenu(false), { passive: true });
 
 function chosenRuns() {
   return sessions.filter((session) => selected.includes(session.id));
@@ -697,9 +802,13 @@ function renderSelectionState() {
 function confirmDelete(button, session) {
   if (button.dataset.armed !== "true") {
     button.dataset.armed = "true";
+    button.textContent = "Click again to delete";
     showToast("Click delete again to remove this run");
-    setTimeout(() => delete button.dataset.armed, 3000);
-    return;
+    setTimeout(() => {
+      delete button.dataset.armed;
+      button.textContent = "Delete";
+    }, 3000);
+    return true;
   }
   deleteSession(session.id).then(async () => {
     selected = selected.filter((id) => id !== session.id);
@@ -711,31 +820,13 @@ function confirmDelete(button, session) {
 
 // ---------- Comparison ----------
 
-function deltaChip(text, trend) {
-  return el("span", { className: "delta", dataset: { trend } }, text);
-}
-
 function sourceLabel(audit) {
   if (audit.confirmedBy?.length) return `PSI + ${audit.confirmedBy.map((entry) => PacenoteSources.get(entry.tool).short).join(" + ")}`;
   return PacenoteSources.get(audit.source || "psi").short;
 }
 
-function issueGroup(title, tone, list, describe, open = false) {
-  return el(
-    "details",
-    { className: "issue-group", dataset: { tone }, open: open && list.length > 0 },
-    el("summary", {}, el("span", {}, title), el("span", { className: "count" }, String(list.length))),
-    list.length
-      ? el("ul", {}, list.slice(0, 40).map((audit) => el("li", {},
-        el("span", {}, audit.title, el("em", {}, audit.categoryTitle, " · ", el("span", { className: "source" }, sourceLabel(audit)))),
-        el("small", {}, describe(audit)))))
-      : null
-  );
-}
-
-function deltaTable(title, rows) {
-  if (!rows.length) return null;
-  return el("div", {}, el("h3", {}, title), el("div", { className: "delta-table" }, rows));
+function trendClass(trend) {
+  return trend === "better" ? "better" : trend === "worse" ? "worse" : "muted";
 }
 
 // ---------- Home view ----------
@@ -752,22 +843,22 @@ function renderHome() {
     // Ticks under History are left alone while that view is open.
   } else {
     selected = selected.filter((id) => runs.some((session) => session.id === id));
-    if (runs.length >= 2 && selected.length < 2) {
-      selected = [runs[0].id, runs[runs.length - 1].id];
-    } else if (runs.length === 1) {
-      selected = [runs[0].id];
+    if (!selected.length) {
+      selected = runs.length >= 2 ? [runs[0].id, runs[runs.length - 1].id] : runs.length ? [runs[0].id] : [];
     }
   }
   renderSelectionState();
 
+  runsHeading.hidden = runs.length === 0;
+  pageRunList.hidden = runs.length === 0;
+  fillRuns(pageRunList, runs.slice().reverse());
+  markTicks();
   if (!runs.length) {
     const score = current ? formScore(current, "mobile") : null;
     setHero(score === null ? "—" : String(score), current ? "Not saved yet" : "No runs yet");
     return;
   }
 
-  chart.hidden = runs.length < 2;
-  renderChart(runs);
   const chosen = runs.filter((session) => selected.includes(session.id));
   if (chosen.length === 2) renderPair(...orderPair(chosen[0], chosen[1]), runs);
   else renderSingle(chosen[0] || runs[runs.length - 1], runs);
@@ -796,11 +887,11 @@ function orderedMetrics(list, keyOf) {
   });
 }
 
-function metricRow(name, title, values, change, trend) {
+function metricRow(name, title, values, change, tone) {
   return el("div", { className: "mrow", role: "listitem" },
     el("span", { className: "mrow-name", title }, name),
     el("span", { className: "mrow-values" }, values),
-    change === null ? el("span") : el("span", { className: "mrow-change", dataset: { trend } }, change));
+    change === null ? el("span") : el("span", { className: `mrow-change ${tone}` }, change));
 }
 
 function renderSingle(run, runs) {
@@ -809,13 +900,14 @@ function renderSingle(run, runs) {
   setHero(score === null ? "—" : String(score), `${FORM_LABEL[form].toLowerCase()} performance, ${run.label || "Untitled run"}`);
   gauges.replaceChildren(gauge(run, form));
   gauges.dataset.count = "1";
-  chartCaption.textContent = "1 run of this page.";
   const now = combinedForm(run, form);
   const rows = orderedMetrics(now ? metricRows(now) : [], (metric) => metric.key);
   compareCard.replaceChildren(...rows.map((metric) =>
     metricRow(metric.name, metric.title, el("b", {}, metric.display), null)));
   summaryRow.hidden = true;
-  issuesBox.hidden = true;
+  singleHint.textContent = runs.length > 1
+    ? "Tick a second run below to compare it with this one."
+    : "Test this page again after your changes; a second run makes a comparison.";
   singleHint.hidden = false;
 }
 
@@ -838,7 +930,6 @@ function countText(count, word, tone) {
 
 function renderPair(before, after, runs) {
   singleHint.hidden = true;
-  chartCaption.textContent = `${runs.length} runs of this page. Click two to compare.`;
   const forms = formsOf(before, after);
   setForms(forms.length ? forms : PacenoteCompare.formKeys(after));
   const was = formScore(before, form);
@@ -849,7 +940,6 @@ function renderPair(before, after, runs) {
   if (!forms.length) {
     compareCard.replaceChildren(el("p", { className: "hint pad-y" }, "These two runs share no tool on the same device, so there is nothing to compare."));
     summaryRow.hidden = true;
-    issuesBox.hidden = true;
     return;
   }
 
@@ -867,7 +957,7 @@ function renderPair(before, after, runs) {
       metric.title,
       [metric.before.display || "–", " → ", el("b", {}, metric.after.display || "–")],
       metric.trend === "same" ? "same" : metric.change,
-      metric.trend
+      trendClass(metric.trend)
     )));
 
   summaryRow.hidden = false;
@@ -877,121 +967,66 @@ function renderPair(before, after, runs) {
     el("span", {}, countText(diff.remaining.length, "still open", "plain"))
   );
   issuesBox.replaceChildren(...issueDetails(before, after, wasForm, nowForm, diff));
-  issuesBox.hidden = issueToggle.getAttribute("aria-expanded") !== "true";
 }
 
-// Everything the old comparison card listed, folded under the summary line.
+// ---------- Details ----------
+// Each group: a heading with its count, one sheet, rows like the metric
+// rows. Long lists show three rows and "N more", which expands in place.
+
+const DETAIL_ROWS = 3;
+
+function detailGroup(title, rows, count = rows.length, limit = DETAIL_ROWS) {
+  if (!rows.length) return [];
+  const list = el("div", { className: "sheet detail-list", role: "list" }, rows.slice(0, limit));
+  if (rows.length > limit) {
+    const more = el("button", { type: "button", className: "more-rows" }, `${rows.length - DETAIL_ROWS} more`);
+    more.addEventListener("click", () => {
+      const first = rows[DETAIL_ROWS];
+      more.replaceWith(...rows.slice(DETAIL_ROWS));
+      first.focus();
+    });
+    list.append(more);
+  }
+  return [el("div", { className: "title-row" }, el("h3", {}, title), el("span", {}, count === null ? "" : String(count))), list];
+}
+
+// "Est savings of 479 KiB" → "479 KiB": the group heading already says what it is.
+function plainDisplay(text) {
+  return String(text || "").replace(/^est(imated)? savings of\s*/i, "");
+}
+
+function auditRow(audit, end, tone = "muted") {
+  return el("div", { className: "drow", role: "listitem", tabIndex: -1 },
+    el("span", { className: "drow-name" }, audit.title,
+      el("small", {}, [audit.categoryTitle, audit.source && audit.source !== "psi" || audit.confirmedBy?.length ? sourceLabel(audit) : ""].filter(Boolean).join(" · "))),
+    el("span", { className: `drow-end ${tone}` }, end || ""));
+}
+
 function issueDetails(before, after, was, now, diff) {
   const titles = Object.fromEntries(diff.categories.map((category) => [category.key, category.title]));
   const withCategory = (audit) => ({ ...audit, categoryTitle: titles[audit.category] || CATEGORY_TITLE[audit.category] || audit.category });
-  const valueRows = (list, delta) => list.map((metric) =>
-    el("div", { className: "delta-row" },
-      el("span", { title: metric.title }, metric.key),
-      el("span", { className: "was" }, metric.before.display),
-      el("span", { className: "now" }, metric.after.display),
-      deltaChip(delta(metric), metric.trend)));
+  const valueRows = (list, delta) => orderedMetrics(list, (metric) => metric.key).map((metric) =>
+    metricRow(METRIC_NAME[metric.key] || metric.key, metric.title,
+      [metric.before.display || "–", " → ", el("b", {}, metric.after.display || "–")],
+      metric.trend === "same" ? "same" : delta(metric), trendClass(metric.trend)));
+  const scoreRows = diff.categories.map((category) =>
+    metricRow(category.title, category.title,
+      [String(category.before ?? "–"), " → ", el("b", {}, String(category.after ?? "–"))],
+      !Number.isFinite(category.delta) ? "n/a" : category.delta === 0 ? "same" : signed(category.delta),
+      category.delta > 0 ? "better" : category.delta < 0 ? "worse" : "muted"));
   return [
-    issueGroup("Fixed", "good", diff.fixed.map(withCategory), (audit) => (audit.display ? `was ${audit.display}` : "")),
-    issueGroup("New issues", "poor", diff.regressed.map(withCategory), (audit) => audit.display || ""),
-    issueGroup("Still open", "average", diff.remaining.map(withCategory), (audit) => audit.display || ""),
-    diff.noLongerReported.length
-      ? issueGroup("No longer reported", "none", diff.noLongerReported.map(withCategory), (audit) => `not counted as fixed · ${audit.reason}`)
-      : null,
-    deltaTable("Scores", diff.categories.map((category) =>
-      el("div", { className: "delta-row" },
-        el("span", {}, category.title),
-        el("span", { className: "was" }, String(category.before ?? "–")),
-        el("span", { className: "now" }, String(category.after ?? "–")),
-        deltaChip(signed(category.delta), category.delta > 0 ? "better" : category.delta < 0 ? "worse" : "same")))),
+    detailGroup("Scores", scoreRows, null, Infinity),
+    detailGroup("Fixed", diff.fixed.map(withCategory).map((audit) => auditRow(audit, plainDisplay(audit.display)))),
+    detailGroup("New", diff.regressed.map(withCategory).map((audit) => auditRow(audit, plainDisplay(audit.display), "worse"))),
+    detailGroup("Still open", diff.remaining.map(withCategory).map((audit) => auditRow(audit, plainDisplay(audit.display)))),
+    detailGroup("No longer reported", diff.noLongerReported.map(withCategory).map((audit) => auditRow(audit, "not counted as fixed"))),
     before.field?.[form] && after.field?.[form]
-      ? deltaTable("Real visitors (Chrome UX Report)", valueRows(diffExtra(before.field[form], after.field[form]), valueDelta))
-      : null,
+      ? detailGroup("Real visitors", valueRows(diffExtra(before.field[form], after.field[form]), valueDelta), null)
+      : [],
     Object.keys(now.extras).filter((tool) => was.extras[tool]).map((tool) =>
-      deltaTable(`${PacenoteSources.get(tool).timingsTitle || "Timings"} (${PacenoteSources.get(tool).short})`,
-        valueRows(diffExtra(was.extras[tool], now.extras[tool]), valueDelta)))
-  ].flat().filter(Boolean);
-}
-
-issueToggle.addEventListener("click", () => {
-  const open = issueToggle.getAttribute("aria-expanded") !== "true";
-  issueToggle.setAttribute("aria-expanded", String(open));
-  issueToggle.textContent = open ? "Hide" : "Show";
-  issuesBox.hidden = !open;
-});
-
-// ---------- Trend chart: the run selector ----------
-// One point per run of this page (performance score of the chosen device,
-// 0–100). Points are buttons; the two compared are filled. Clicking a point
-// replaces the older of the two; arrow keys move between points.
-
-function chartPoints(runs) {
-  return runs.slice(-MAX_CHART_RUNS);
-}
-
-// One dot per run, joined by a line, coloured by its score range.
-function renderChart(runs) {
-  const shown = chartPoints(runs);
-  const key = `${form}|${shown.map((run) => `${run.id}:${formScore(run, form)}`).join(",")}`;
-  if (chart.dataset.key === key) {
-    markPoints();
-    return;
-  }
-  chart.dataset.key = key;
-  const nodes = [];
-  shown.forEach((run, index) => {
-    const score = formScore(run, form);
-    const band = scoreBand(score);
-    if (index) nodes.push(el("span", { className: "dot-line", "aria-hidden": "true" }));
-    const button = el("button", {
-      type: "button",
-      className: "point",
-      "aria-label": `${run.label || "Untitled run"}, ${longDate(run)}, ${FORM_LABEL[form].toLowerCase()} performance ${score ?? "not measured"}`,
-      title: `${run.label || "Untitled run"} · ${shortDate(run)} · ${score ?? "no score"}`
-    });
-    button.dataset.id = run.id;
-    button.dataset.band = band.key;
-    button.addEventListener("click", () => pickPoint(run.id));
-    button.addEventListener("keydown", (event) => movePoint(event, index));
-    nodes.push(button);
-  });
-  chart.replaceChildren(...nodes);
-  markPoints();
-}
-
-function markPoints() {
-  const buttons = [...chart.querySelectorAll(".point")];
-  const newest = selected[selected.length - 1];
-  buttons.forEach((button) => {
-    const on = selected.includes(button.dataset.id);
-    button.setAttribute("aria-pressed", String(on));
-    button.tabIndex = button.dataset.id === newest ? 0 : -1;
-  });
-  if (!buttons.some((button) => button.tabIndex === 0) && buttons.length) buttons[buttons.length - 1].tabIndex = 0;
-}
-
-function pickPoint(id) {
-  if (selected.includes(id)) return;
-  const runs = homeRuns();
-  const chosen = runs.filter((run) => selected.includes(run.id));
-  if (chosen.length < 2) {
-    selected = [...selected, id];
-  } else {
-    const [older] = orderPair(chosen[0], chosen[1]);
-    selected = [...selected.filter((other) => other !== older.id), id];
-  }
-  renderHome();
-}
-
-function movePoint(event, index) {
-  const buttons = [...chart.querySelectorAll(".point")];
-  const target = { ArrowRight: index + 1, ArrowUp: index + 1, ArrowLeft: index - 1, ArrowDown: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
-  if (target === undefined) return;
-  event.preventDefault();
-  const next = buttons[Math.max(0, Math.min(buttons.length - 1, target))];
-  buttons.forEach((button) => {
-    button.tabIndex = button === next ? 0 : -1;
-  });
-  next.focus();
+      detailGroup(`${PacenoteSources.get(tool).timingsTitle || "Timings"} (${PacenoteSources.get(tool).short})`,
+        valueRows(diffExtra(was.extras[tool], now.extras[tool]), valueDelta), null))
+  ].flat(Infinity);
 }
 
 formTabs.forEach((tab) => {
@@ -1006,13 +1041,13 @@ formTabs.forEach((tab) => {
 function renderImportButtons() {
   importButtons.replaceChildren(
     ...PacenoteSources.importable.flatMap((tool) => {
-      const button = el("button", { className: "btn", type: "button" }, tool.importLabel);
+      const button = el("button", { className: "mini", type: "button", title: tool.importLabel }, "Import JSON");
       button.addEventListener("click", () => {
         pendingTool = tool;
         toolFile.accept = tool.accept || "";
         toolFile.click();
       });
-      return [button, el("span", { className: "row-sub" }, `Merges an export into a run of the same page. ${tool.importHint}.`)];
+      return [button];
     })
   );
 }
@@ -1425,3 +1460,9 @@ renderImportButtons();
   setStatus("issue", "Error");
   currentDetail.textContent = error.message;
 });
+
+// History file actions sit behind the "···" at that heading.
+$("#file-more").addEventListener("click", (event) => openMenu(event.currentTarget, [
+  ["Export history", () => $("#export").click()],
+  ["Import history", () => $("#import").click()]
+]));

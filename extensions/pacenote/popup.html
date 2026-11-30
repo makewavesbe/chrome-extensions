@@ -36,7 +36,7 @@
           <div class="pad fields">
             <label class="field" id="target-field" hidden>
               <span>Save to</span>
-              <select class="input" id="target"></select>
+              <select class="select" id="target"></select>
             </label>
             <label class="field">
               <span>Label</span>
@@ -62,10 +62,8 @@
           </form>
         </section>
 
-        <section class="sheet" id="compare-section" aria-labelledby="chart-caption" hidden>
+        <section class="sheet" id="compare-section" aria-label="Comparison" hidden>
           <div class="gauges" id="gauges"></div>
-          <div class="run-dots" id="chart" role="group" aria-label="Runs of this page; choose two to compare"></div>
-          <p class="hint" id="chart-caption"></p>
           <div class="seg-line">
             <div class="seg" role="group" aria-label="Form factor">
               <button type="button" class="form-tab" data-form="mobile" aria-pressed="true">Mobile</button>
@@ -75,36 +73,59 @@
           <div class="metric-list" id="compare" role="list" aria-label="Lab metrics"></div>
           <div class="sumline" id="summary" hidden>
             <span id="summary-counts"></span>
-            <button class="show-more" id="issue-toggle" type="button" aria-expanded="false" aria-controls="issues">Show</button>
+            <button class="show-more" id="issue-toggle" type="button" aria-controls="details">Details</button>
           </div>
-          <div class="issues" id="issues" hidden></div>
           <p class="hint single-hint" id="single-hint" hidden>Test this page again after your changes; a second run makes a comparison.</p>
         </section>
+
+        <div class="title-row" id="runs-heading" hidden>
+          <h2>Runs of this page</h2>
+          <span>tick two to compare</span>
+        </div>
+        <ol class="sheet run-list" id="page-runs" aria-labelledby="runs-heading" hidden></ol>
+      </div>
+
+      <!-- Details of the comparison: replaces the main view. -->
+      <div class="view" id="details" hidden>
+        <div class="title-row">
+          <h2>Details</h2>
+          <button class="back" id="details-back" type="button">Back</button>
+        </div>
+        <div class="view" id="issues"></div>
       </div>
 
       <!-- More: everything set once or rarely needed. -->
       <div class="view" id="more" hidden>
-        <section class="sheet">
+        <div class="title-row">
+          <h2>More</h2>
+          <button class="back" id="back" type="button">Back</button>
+        </div>
+        <div class="sheet">
           <div class="tabs" role="tablist" aria-label="More">
             <button type="button" role="tab" id="tab-history" aria-selected="true" aria-controls="panel-history">History</button>
             <button type="button" role="tab" id="tab-io" aria-selected="false" aria-controls="panel-io" tabindex="-1">Import &amp; export</button>
             <button type="button" role="tab" id="settings" aria-selected="false" aria-controls="settings-section" tabindex="-1">Settings</button>
-            <button type="button" class="tabs-end back" id="back">Back</button>
           </div>
+        </div>
 
-          <div role="tabpanel" id="panel-history" aria-labelledby="tab-history">
-            <div class="pad history-head">
-              <p class="hint-line" id="history-detail">Tick two runs of one page to compare</p>
-              <select class="input site-select" id="site" aria-label="Site" hidden></select>
-            </div>
-            <p class="hint pad-bottom" id="history-empty">No runs saved yet. Pacenote backs them up to Downloads/Pacenote backups; after reinstalling, bring them back under Import &amp; export.</p>
-            <ol class="history" id="history" aria-label="Saved runs"></ol>
-            <p class="hint warn-line" id="history-warning" hidden></p>
+        <div class="view" role="tabpanel" id="panel-history" aria-labelledby="tab-history">
+          <div class="title-row" id="site-row" hidden>
+            <h2>Site</h2>
+            <select class="select" id="site" aria-label="Site"></select>
           </div>
+          <p class="hint" id="history-detail"></p>
+          <p class="hint" id="history-empty">No runs saved yet. Pacenote backs them up to Downloads/Pacenote backups; after reinstalling, bring them back under Import &amp; export.</p>
+          <p class="hint warn-line" id="history-warning" hidden></p>
+          <div class="view" id="history" aria-label="Saved runs by page"></div>
+        </div>
 
-          <div role="tabpanel" id="panel-io" aria-labelledby="tab-io" hidden>
-            <h2 class="title">WebPageTest</h2>
-            <div class="pad import-buttons" id="import-buttons"></div>
+        <div class="view" role="tabpanel" id="panel-io" aria-labelledby="tab-io" hidden>
+          <div class="title-row">
+            <h2>WebPageTest</h2>
+            <span id="import-buttons"></span>
+          </div>
+          <div class="sheet">
+            <p class="hint pad-y" id="wpt-hint">Adds an export to a run of the same page. On the WebPageTest result page: Export → Download JSON.</p>
             <input id="tool-file" type="file" hidden />
             <div id="pending" hidden>
               <div class="pad">
@@ -117,14 +138,14 @@
                 <span class="field-row">
                   <label class="field">
                     <span>Device</span>
-                    <select class="input" id="pending-form">
+                    <select class="select" id="pending-form">
                       <option value="mobile">Mobile</option>
                       <option value="desktop">Desktop</option>
                     </select>
                   </label>
                   <label class="field">
                     <span>Add to</span>
-                    <select class="input" id="pending-target"></select>
+                    <select class="select" id="pending-target"></select>
                   </label>
                 </span>
                 <span class="fields" id="pending-new">
@@ -143,39 +164,43 @@
                 </span>
               </div>
             </div>
-
-            <h2 class="title">PageSpeed Insights</h2>
-            <div class="pad">
-              <p class="hint-line">Open a finished result on pagespeed.web.dev, then open Pacenote on that tab to save it.</p>
-              <span class="btn-row"><button class="mini" id="open-psi" type="button">Open PageSpeed Insights</button></span>
-            </div>
-
-            <h2 class="title">History file</h2>
-            <div class="pad">
-              <p class="hint-line">Export saves every run as JSON. Import brings runs back after a reinstall or from a colleague.</p>
-              <span class="btn-row">
-                <button class="mini" id="export" type="button">Export history</button>
-                <button class="mini" id="import" type="button">Import history</button>
-              </span>
-              <input id="import-file" type="file" accept="application/json,.json" hidden />
-              <p class="hint-line backup" id="backup-note" hidden></p>
-            </div>
           </div>
 
-          <div role="tabpanel" id="settings-section" aria-labelledby="settings" hidden>
-            <div class="pad fields">
-              <label class="field">
-                <span>Google API key, stored only in this browser</span>
-                <input class="input" id="api-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…" />
-              </label>
-              <p class="hint-line">Free. Lets Pacenote run PageSpeed tests itself and add what real visitors experience (Chrome UX Report) to every run and report. In Google Cloud: create a project, enable <b>PageSpeed Insights API</b> and <b>Chrome UX Report API</b>, then Credentials → Create credentials → API key.</p>
-              <span class="btn-row">
-                <button class="mini is-strong" id="save-key" type="button">Save key</button>
-                <button class="mini" id="open-console" type="button">Open Google Cloud</button>
-              </span>
-            </div>
+          <div class="title-row">
+            <h2>PageSpeed Insights</h2>
+            <button class="mini" id="open-psi" type="button">Open</button>
           </div>
-        </section>
+          <div class="sheet">
+            <p class="hint pad-y">Open a finished result on pagespeed.web.dev, then open Pacenote on that tab to save it.</p>
+          </div>
+
+          <div class="title-row">
+            <h2>History file</h2>
+            <span class="menu-anchor">
+              <button class="more" id="file-more" type="button" aria-haspopup="menu" aria-label="History file actions" title="History file actions">···</button>
+            </span>
+          </div>
+          <div class="sheet">
+            <p class="hint pad-y">Export saves every run as JSON. Import brings runs back after a reinstall or from a colleague.</p>
+            <p class="hint pad-bottom backup" id="backup-note" hidden></p>
+          </div>
+          <div hidden>
+            <button id="export" type="button">Export history</button>
+            <button id="import" type="button">Import history</button>
+            <input id="import-file" type="file" accept="application/json,.json" />
+          </div>
+        </div>
+
+        <div class="view" role="tabpanel" id="settings-section" aria-labelledby="settings" hidden>
+          <div class="title-row">
+            <h2>Google API key</h2>
+            <button class="mini" id="save-key" type="button">Save key</button>
+          </div>
+          <div class="sheet pad fields">
+            <input class="input" id="api-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…" aria-label="Google API key, stored only in this browser" />
+            <p class="hint-line">Stored only in this browser. Free. Lets Pacenote run PageSpeed tests itself and add what real visitors experience (Chrome UX Report) to every run and report. In Google Cloud: create a project, enable <b>PageSpeed Insights API</b> and <b>Chrome UX Report API</b>, then Credentials → Create credentials → API key. <button class="link" id="open-console" type="button">Open Google Cloud</button></p>
+          </div>
+        </div>
       </div>
 
       <div class="bar glass">

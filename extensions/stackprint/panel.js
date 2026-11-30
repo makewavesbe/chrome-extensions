@@ -136,27 +136,21 @@
     return ordered.map((category) => [category, counts.get(category)]);
   }
 
-  function markFittingLabels() {
-    for (const segment of elements.categoryBar.children) {
-      const label = segment.firstElementChild;
-      segment.dataset.fits = String(label.scrollWidth + 4 <= segment.clientWidth);
-    }
-  }
-
+  // One cell per detected technology, a wider gap between categories.
   function renderCategoryBar() {
     const bar = elements.categoryBar;
     bar.replaceChildren();
     for (const [category, count] of categoryCounts()) {
-      const segment = document.createElement("span");
-      segment.className = "category-segment";
-      segment.dataset.category = category;
-      segment.style.flex = `${count} 1 0`;
-      const label = document.createElement("span");
-      label.textContent = String(count);
-      segment.append(label);
-      bar.append(segment);
+      const group = document.createElement("span");
+      group.className = "tech-group";
+      group.dataset.category = category;
+      for (let index = 0; index < count; index += 1) {
+        const cell = document.createElement("span");
+        cell.className = "tech-cell";
+        group.append(cell);
+      }
+      bar.append(group);
     }
-    requestAnimationFrame(markFittingLabels);
   }
 
   function setScanning(scanning) {
@@ -283,34 +277,35 @@
     block.className = "tech-evidence";
     block.id = evidenceId(technology);
     block.dataset.id = technology.id;
+    block.setAttribute("aria-label", `Evidence for ${technology.name}`);
 
-    const head = document.createElement("div");
-    head.className = "tech-evidence-head";
-    const title = document.createElement("strong");
-    title.textContent = technology.name;
-    const about = document.createElement("span");
-    about.className = "muted";
+    const list = document.createElement("dl");
+    list.className = "tech-evidence-list";
+    const add = (label, value, mono) => {
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const detail = document.createElement("dd");
+      if (mono) detail.className = "mono";
+      detail.textContent = value;
+      list.append(term, detail);
+    };
+    add("What", technology.summary, false);
     const word = confidenceWord(technology.confidence);
-    about.textContent = word ? `· ${word} match` : `· ${technology.summary}`;
+    if (word) add("Match", word, false);
+    for (const { label, value } of technology.evidence) {
+      add(evidenceLabel(label, technology.name), value, true);
+    }
+    block.append(list);
+    return block;
+  }
+
+  function closeButton(technology) {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "mini tech-close";
     close.textContent = "Close";
     close.setAttribute("aria-label", `Close evidence for ${technology.name}`);
-    head.append(title, about, close);
-
-    const list = document.createElement("dl");
-    list.className = "tech-evidence-list";
-    for (const { label, value } of technology.evidence) {
-      const term = document.createElement("dt");
-      term.textContent = evidenceLabel(label, technology.name);
-      const detail = document.createElement("dd");
-      detail.className = "mono";
-      detail.textContent = value;
-      list.append(term, detail);
-    }
-    block.append(head, list);
-    return block;
+    return close;
   }
 
   function findTechnology(id) {
@@ -322,6 +317,7 @@
     const sheet = elements.results.querySelector(".tech-sheet");
     if (!sheet) return;
     sheet.querySelector(".tech-evidence")?.remove();
+    sheet.querySelector(".tech-close")?.remove();
     for (const button of sheet.querySelectorAll(".tech-name[aria-expanded='true']")) {
       button.setAttribute("aria-expanded", "false");
     }
@@ -340,7 +336,9 @@
       return;
     }
     button.setAttribute("aria-expanded", "true");
-    button.closest("dd").after(buildEvidence(technology));
+    const row = button.closest("dd");
+    row.prepend(closeButton(technology));
+    row.after(buildEvidence(technology));
   }
 
   function renderResults() {
@@ -712,10 +710,6 @@
       elements.search.select();
     }
   });
-
-  if (typeof ResizeObserver === "function") {
-    new ResizeObserver(markFittingLabels).observe(elements.categoryBar);
-  }
 
   chrome.runtime.onMessage.addListener((message) => {
     if (

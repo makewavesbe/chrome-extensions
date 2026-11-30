@@ -514,6 +514,113 @@ html[data-surface="panel"] .hero-pin {
   overflow-wrap: anywhere;
 }
 
+/* A heading with one quiet thing at its right: a count, or a .mini action. */
+.title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px var(--i) 0;
+}
+
+.title-row > :first-child {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.title-row > :last-child:not(:first-child) {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The one search / filter field. Put the icon in as the first child. */
+.search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 var(--i);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--muted);
+}
+
+.search svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.search:focus-within {
+  outline: 2px solid var(--ac-text);
+  outline-offset: 1px;
+}
+
+/* The one dropdown. */
+.select {
+  appearance: none;
+  height: 28px;
+  padding: 0 26px 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background-color: var(--control);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 14px) 12px, calc(100% - 10px) 12px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* Good, worse and unchanged are always text in a colour, never a pill. */
+.better {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.worse {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* "···" for the extra actions of one row. */
+.more {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--control);
+  color: var(--text);
+}
+
 /* A small action inside a row. */
 .mini {
   padding: 2px 9px;
