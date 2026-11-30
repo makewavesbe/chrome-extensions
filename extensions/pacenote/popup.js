@@ -21,6 +21,9 @@ const compareCard = $("#compare");
 const chart = $("#chart");
 const chartCaption = $("#chart-caption");
 const issueToggle = $("#issue-toggle");
+const gauges = $("#gauges");
+const summaryRow = $("#summary");
+const summaryCounts = $("#summary-counts");
 const issuesBox = $("#issues");
 const singleHint = $("#single-hint");
 const historyWarning = $("#history-warning");
@@ -86,6 +89,8 @@ let tabUrl = "";
 // A page chosen by ticking runs under History; cleared when the tab changes.
 let pickedPage = "";
 const MAX_CHART_RUNS = 30;
+// Lighthouse's order of the lab metrics.
+const METRIC_ORDER = ["FCP", "LCP", "TBT", "CLS", "SI"];
 const METRIC_NAME = {
   LCP: "Largest paint",
   TBT: "Blocking time",
@@ -156,6 +161,70 @@ function homeRuns() {
 function setHero(number, line) {
   heroScore.textContent = number;
   heroRuns.textContent = line;
+  heroRuns.title = line;
+}
+
+// Lighthouse's score ranges: 0–49 poor, 50–89 needs improvement, 90–100 good.
+function scoreBand(score) {
+  if (score === null) return { key: "none", words: "not measured" };
+  if (score >= 90) return { key: "good", words: "good" };
+  if (score >= 50) return { key: "mid", words: "needs improvement" };
+  return { key: "poor", words: "poor" };
+}
+
+function shortDate(session) {
+  return new Date(PacenoteCompare.sessionTime(session)).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function longDate(session) {
+  return new Date(PacenoteCompare.sessionTime(session)).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+}
+
+// A PageSpeed-style score ring: arc length = score, colour = score range,
+// the number in the middle and the run under it, so colour is never alone.
+function gauge(session, key) {
+  const score = formScore(session, key);
+  const band = scoreBand(score);
+  const size = 84;
+  const width = 8;
+  const radius = (size - width) / 2;
+  const length = 2 * Math.PI * radius;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  svg.setAttribute("class", "ring");
+  svg.setAttribute("aria-hidden", "true");
+  const circle = (extra) => {
+    const node = document.createElementNS(ns, "circle");
+    node.setAttribute("cx", size / 2);
+    node.setAttribute("cy", size / 2);
+    node.setAttribute("r", radius);
+    node.setAttribute("stroke-width", width);
+    for (const [name, value] of Object.entries(extra)) node.setAttribute(name, value);
+    return node;
+  };
+  svg.append(circle({ class: "ring-track" }));
+  if (score !== null) {
+    svg.append(circle({
+      class: "ring-arc",
+      "stroke-dasharray": `${(length * score) / 100} ${length}`,
+      transform: `rotate(-90 ${size / 2} ${size / 2})`
+    }));
+  }
+  const label = document.createElementNS(ns, "text");
+  label.setAttribute("x", size / 2);
+  label.setAttribute("y", size / 2);
+  label.textContent = score === null ? "–" : String(score);
+  svg.append(label);
+  const name = session.label || "Untitled run";
+  return el("figure", {
+    className: "gauge",
+    dataset: { band: band.key },
+    role: "img",
+    "aria-label": `${name}, ${longDate(session)}, ${FORM_LABEL[key].toLowerCase()} performance ${score ?? "not measured"}, ${band.words}`
+  },
+  svg,
+  el("figcaption", {}, el("b", { title: name }, name), el("span", {}, shortDate(session))));
 }
 
 function showToast(text) {
@@ -717,21 +786,35 @@ function tableHead(...labels) {
     labels.map((label, index) => el("span", { role: "columnheader", className: index ? "num" : "" }, label)));
 }
 
+function orderedMetrics(list, keyOf) {
+  return list.slice().sort((a, b) => {
+    const rank = (item) => {
+      const index = METRIC_ORDER.indexOf(keyOf(item));
+      return index === -1 ? METRIC_ORDER.length : index;
+    };
+    return rank(a) - rank(b);
+  });
+}
+
+function metricRow(name, title, values, change, trend) {
+  return el("div", { className: "mrow", role: "listitem" },
+    el("span", { className: "mrow-name", title }, name),
+    el("span", { className: "mrow-values" }, values),
+    change === null ? el("span") : el("span", { className: "mrow-change", dataset: { trend } }, change));
+}
+
 function renderSingle(run, runs) {
-  const score = formScore(run, "mobile");
-  setHero(score === null ? "—" : String(score), `${run.label || "Untitled run"} · ${formatDate(PacenoteCompare.sessionTime(run))}`);
-  chartCaption.textContent = `1 run of ${pathOf(run.testedUrl)}.`;
   setForms(PacenoteCompare.formKeys(run));
+  const score = formScore(run, form);
+  setHero(score === null ? "—" : String(score), `${FORM_LABEL[form].toLowerCase()} performance, ${run.label || "Untitled run"}`);
+  gauges.replaceChildren(gauge(run, form));
+  gauges.dataset.count = "1";
+  chartCaption.textContent = "1 run of this page.";
   const now = combinedForm(run, form);
-  const rows = now ? metricRows(now) : [];
-  compareCard.style.setProperty("--cols", "minmax(0, 1fr) auto");
-  compareCard.replaceChildren(
-    tableHead("Metric", "Value"),
-    ...rows.map((metric) => el("div", { className: "trow", role: "row" },
-      el("span", { role: "cell", title: metric.title }, metric.name),
-      el("span", { role: "cell", className: "num" }, metric.display)))
-  );
-  issueToggle.hidden = true;
+  const rows = orderedMetrics(now ? metricRows(now) : [], (metric) => metric.key);
+  compareCard.replaceChildren(...rows.map((metric) =>
+    metricRow(metric.name, metric.title, el("b", {}, metric.display), null)));
+  summaryRow.hidden = true;
   issuesBox.hidden = true;
   singleHint.hidden = false;
 }
@@ -743,20 +826,29 @@ function metricRows(formData) {
   return source.map(([key, metric]) => ({ key, name: METRIC_NAME[key] || key, title: metric.title, display: metric.display || "–" }));
 }
 
+function signedGain(was, now) {
+  if (was === null || now === null) return "—";
+  const gain = now - was;
+  return gain > 0 ? `+${gain}` : gain < 0 ? `−${Math.abs(gain)}` : "0";
+}
+
+function countText(count, word, tone) {
+  return [el("b", { dataset: { tone: count ? tone : "none" } }, String(count)), ` ${word}`];
+}
+
 function renderPair(before, after, runs) {
   singleHint.hidden = true;
-  chartCaption.textContent = `${runs.length} runs of ${pathOf(after.testedUrl)}. Choose two points to compare.`;
+  chartCaption.textContent = `${runs.length} runs of this page. Click two to compare.`;
   const forms = formsOf(before, after);
-  setForms(forms);
+  setForms(forms.length ? forms : PacenoteCompare.formKeys(after));
   const was = formScore(before, form);
   const now = formScore(after, form);
-  setHero(
-    `${was ?? "–"} → ${now ?? "–"}`,
-    `${FORM_LABEL[form].toLowerCase()} · ${before.label || "Earlier run"} to ${after.label || "Later run"}`
-  );
+  setHero(signedGain(was, now), `points on ${FORM_LABEL[form].toLowerCase()}, ${before.label || "Earlier run"} to ${after.label || "Later run"}`);
+  gauges.dataset.count = "2";
+  gauges.replaceChildren(gauge(before, form), el("span", { className: "gauge-arrow", "aria-hidden": "true" }, "→"), gauge(after, form));
   if (!forms.length) {
     compareCard.replaceChildren(el("p", { className: "hint pad-y" }, "These two runs share no tool on the same device, so there is nothing to compare."));
-    issueToggle.hidden = true;
+    summaryRow.hidden = true;
     issuesBox.hidden = true;
     return;
   }
@@ -764,27 +856,26 @@ function renderPair(before, after, runs) {
   const wasForm = combinedForm(before, form);
   const nowForm = combinedForm(after, form);
   const diff = diffForm(wasForm, nowForm);
-  let rows = diff.metrics.map((metric) => ({ ...metric, name: METRIC_NAME[metric.acronym] || metric.acronym, change: metricDelta(metric) }));
+  let rows = diff.metrics.map((metric) => ({ ...metric, key: metric.acronym, change: metricDelta(metric) }));
   if (!rows.length) {
     const tool = Object.keys(nowForm.extras).find((id) => wasForm.extras[id]);
-    if (tool) {
-      rows = diffExtra(wasForm.extras[tool], nowForm.extras[tool]).map((metric) => ({ ...metric, name: METRIC_NAME[metric.key] || metric.key, change: valueDelta(metric) }));
-    }
+    if (tool) rows = diffExtra(wasForm.extras[tool], nowForm.extras[tool]).map((metric) => ({ ...metric, change: valueDelta(metric) }));
   }
-  compareCard.style.setProperty("--cols", "minmax(0, 1fr) 58px 58px 62px");
-  compareCard.replaceChildren(
-    tableHead("Metric", "Before", "After", "Change"),
-    ...rows.map((metric) => el("div", { className: "trow", role: "row" },
-      el("span", { role: "cell", title: metric.title }, metric.name),
-      el("span", { role: "cell", className: "num muted" }, metric.before.display || "–"),
-      el("span", { role: "cell", className: "num" }, metric.after.display || "–"),
-      el("span", { role: "cell", className: "num change", dataset: { trend: metric.trend } }, metric.change)))
-  );
+  compareCard.replaceChildren(...orderedMetrics(rows, (metric) => metric.key).map((metric) =>
+    metricRow(
+      METRIC_NAME[metric.key] || metric.key,
+      metric.title,
+      [metric.before.display || "–", " → ", el("b", {}, metric.after.display || "–")],
+      metric.trend === "same" ? "same" : metric.change,
+      metric.trend
+    )));
 
-  const parts = [`Fixed ${diff.fixed.length}`, `New ${diff.regressed.length}`, `Still open ${diff.remaining.length}`];
-  if (diff.noLongerReported.length) parts.push(`No longer reported ${diff.noLongerReported.length}`);
-  issueToggle.hidden = false;
-  issueToggle.replaceChildren(el("span", {}, parts.join(" · ")), el("span", { className: "chev", "aria-hidden": "true" }, "›"));
+  summaryRow.hidden = false;
+  summaryCounts.replaceChildren(
+    el("span", {}, countText(diff.fixed.length, "fixed", "good")),
+    el("span", {}, countText(diff.regressed.length, "new", "poor")),
+    el("span", {}, countText(diff.remaining.length, "still open", "plain"))
+  );
   issuesBox.replaceChildren(...issueDetails(before, after, wasForm, nowForm, diff));
   issuesBox.hidden = issueToggle.getAttribute("aria-expanded") !== "true";
 }
@@ -824,6 +915,7 @@ function issueDetails(before, after, was, now, diff) {
 issueToggle.addEventListener("click", () => {
   const open = issueToggle.getAttribute("aria-expanded") !== "true";
   issueToggle.setAttribute("aria-expanded", String(open));
+  issueToggle.textContent = open ? "Hide" : "Show";
   issuesBox.hidden = !open;
 });
 
@@ -836,39 +928,33 @@ function chartPoints(runs) {
   return runs.slice(-MAX_CHART_RUNS);
 }
 
+// One dot per run, joined by a line, coloured by its score range.
 function renderChart(runs) {
   const shown = chartPoints(runs);
   const key = `${form}|${shown.map((run) => `${run.id}:${formScore(run, form)}`).join(",")}`;
-  if (chart.dataset.key !== key) {
-    chart.dataset.key = key;
-    const x = (index) => (shown.length === 1 ? 50 : 4 + (index / (shown.length - 1)) * 92);
-    const y = (score) => (score === null ? 96 : 92 - score * 0.84);
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 100 100");
-    svg.setAttribute("preserveAspectRatio", "none");
-    svg.setAttribute("aria-hidden", "true");
-    const scored = shown.map((run, index) => [x(index), y(formScore(run, form)), formScore(run, form)]).filter(([, , score]) => score !== null);
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    line.setAttribute("points", scored.map(([px, py]) => `${px},${py}`).join(" "));
-    line.setAttribute("vector-effect", "non-scaling-stroke");
-    svg.append(line);
-    const points = shown.map((run, index) => {
-      const score = formScore(run, form);
-      const button = el("button", {
-        type: "button",
-        className: "point",
-        style: `left: ${x(index)}%; top: ${y(score)}%`,
-        "aria-label": `${run.label || "Untitled run"}, ${formatDate(PacenoteCompare.sessionTime(run))}, ${FORM_LABEL[form].toLowerCase()} performance ${score ?? "not measured"}`,
-        title: `${run.label || "Untitled run"} · ${formatDate(PacenoteCompare.sessionTime(run))} · ${score ?? "no score"}`
-      });
-      button.dataset.id = run.id;
-      if (score === null) button.dataset.empty = "true";
-      button.addEventListener("click", () => pickPoint(run.id));
-      button.addEventListener("keydown", (event) => movePoint(event, index));
-      return button;
-    });
-    chart.replaceChildren(svg, ...points);
+  if (chart.dataset.key === key) {
+    markPoints();
+    return;
   }
+  chart.dataset.key = key;
+  const nodes = [];
+  shown.forEach((run, index) => {
+    const score = formScore(run, form);
+    const band = scoreBand(score);
+    if (index) nodes.push(el("span", { className: "dot-line", "aria-hidden": "true" }));
+    const button = el("button", {
+      type: "button",
+      className: "point",
+      "aria-label": `${run.label || "Untitled run"}, ${longDate(run)}, ${FORM_LABEL[form].toLowerCase()} performance ${score ?? "not measured"}`,
+      title: `${run.label || "Untitled run"} · ${shortDate(run)} · ${score ?? "no score"}`
+    });
+    button.dataset.id = run.id;
+    button.dataset.band = band.key;
+    button.addEventListener("click", () => pickPoint(run.id));
+    button.addEventListener("keydown", (event) => movePoint(event, index));
+    nodes.push(button);
+  });
+  chart.replaceChildren(...nodes);
   markPoints();
 }
 

@@ -63,7 +63,8 @@
         </section>
 
         <section class="sheet" id="compare-section" aria-labelledby="chart-caption" hidden>
-          <div class="chart" id="chart" role="group" aria-label="Runs of this page; choose two to compare"></div>
+          <div class="gauges" id="gauges"></div>
+          <div class="run-dots" id="chart" role="group" aria-label="Runs of this page; choose two to compare"></div>
           <p class="hint" id="chart-caption"></p>
           <div class="seg-line">
             <div class="seg" role="group" aria-label="Form factor">
@@ -71,8 +72,11 @@
               <button type="button" class="form-tab" data-form="desktop" aria-pressed="false">Desktop</button>
             </div>
           </div>
-          <div class="table metrics" id="compare" role="table" aria-label="Lab metrics"></div>
-          <button class="issue-line" id="issue-toggle" type="button" aria-expanded="false" aria-controls="issues" hidden></button>
+          <div class="metric-list" id="compare" role="list" aria-label="Lab metrics"></div>
+          <div class="sumline" id="summary" hidden>
+            <span id="summary-counts"></span>
+            <button class="show-more" id="issue-toggle" type="button" aria-expanded="false" aria-controls="issues">Show</button>
+          </div>
           <div class="issues" id="issues" hidden></div>
           <p class="hint single-hint" id="single-hint" hidden>Test this page again after your changes; a second run makes a comparison.</p>
         </section>

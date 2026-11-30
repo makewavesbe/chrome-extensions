@@ -336,7 +336,7 @@
     if (metric.trend === "n/a") return "n/a";
     if (metric.trend === "same") return "no change";
     const sign = metric.delta < 0 ? "−" : "+";
-    if (metric.acronym === "CLS") return `${sign}${Math.abs(metric.delta).toFixed(3)}`;
+    if (metric.acronym === "CLS") return `${sign}${Math.abs(metric.delta).toFixed(3).replace(/0$/, "")}`;
     return `${sign}${formatMs(metric.delta)}`;
   }
 
