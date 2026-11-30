@@ -96,55 +96,64 @@ function syntaxHighlight(obj) {
   );
 }
 
-function pill(result, complete) {
-  let cls, label;
+// The verdict as a dot plus a word, so it never depends on colour alone.
+function verdict(result, complete) {
+  let state, label;
   if (result.level === "err") {
-    [cls, label] = ["err", "✕ Errors"];
+    [state, label] = ["error", "Errors"];
   } else if (result.level === "rec") {
-    [cls, label] = ["rec", "Optional"];
+    [state, label] = ["idle", "Optional"];
   } else if (complete) {
-    [cls, label] = ["done", "✓ Complete"]; // nothing missing at all
+    [state, label] = ["ok", "Complete"]; // nothing missing at all
   } else {
-    [cls, label] = ["ok", "✓ Valid"]; // valid, but deprecated or no ruleset
+    [state, label] = ["ok", "Valid"]; // valid, but deprecated or no ruleset
   }
   const el = document.createElement("span");
-  el.className = "pill " + cls;
-  el.textContent = label;
+  el.className = "row-end verdict";
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.dataset.state = state;
+  dot.setAttribute("aria-hidden", "true");
+  const text = document.createElement("span");
+  text.textContent = label;
+  el.append(dot, text);
   return el;
+}
+
+function isComplete(result) {
+  return result.known && result.level === "ok" && !result.deprecated;
 }
 
 function entityCard(entity, result, open) {
   const card = document.createElement("details");
-  const complete = result.known && result.level === "ok" && !result.deprecated;
-  card.className = "card" + (complete ? " card--complete" : result.level === "err" ? " card--error" : "");
+  const complete = isComplete(result);
+  card.className = "entity";
   card.open = open;
 
   const summary = document.createElement("summary");
+  summary.className = "row";
+  const caret = document.createElement("span");
+  caret.className = "caret";
+  caret.setAttribute("aria-hidden", "true");
+  const main = document.createElement("span");
+  main.className = "row-main";
   const type = document.createElement("span");
-  type.className = "type";
+  type.className = "row-title";
   type.textContent = result.type;
   const fmt = document.createElement("span");
-  fmt.className = "fmt";
-  fmt.textContent = entity.format;
-  const spacer = document.createElement("span");
-  spacer.className = "spacer";
-  summary.append(type, fmt, spacer);
-  if (result.deprecated) {
-    const tag = document.createElement("span");
-    tag.className = "fmt tag-dep";
-    tag.textContent = "no rich result";
-    summary.appendChild(tag);
-  }
-  summary.appendChild(pill(result, complete));
+  fmt.className = "row-sub";
+  fmt.textContent = result.deprecated ? `${entity.format} · no rich result` : entity.format;
+  main.append(type, fmt);
+  summary.append(caret, main, verdict(result, complete));
   card.appendChild(summary);
 
   const body = document.createElement("div");
-  body.className = "body";
+  body.className = "entity-body";
 
   if (result.deprecated) {
     const dep = document.createElement("p");
-    dep.className = "depnote";
-    dep.innerHTML = `<span class="ico" aria-hidden="true">ℹ</span><span>${escapeHtml(result.deprecated)}</span>`;
+    dep.className = "note";
+    dep.textContent = result.deprecated;
     body.appendChild(dep);
   }
 
@@ -157,9 +166,15 @@ function entityCard(entity, result, open) {
     items.forEach((iss) => {
       const li = document.createElement("li");
       li.className = "issue " + kind;
-      li.innerHTML =
-        `<span class="ico" aria-hidden="true">${icon}</span>` +
-        `<span><code>${escapeHtml(iss.prop)}</code> — ${escapeHtml(iss.msg)}</span>`;
+      const ico = document.createElement("span");
+      ico.className = "ico";
+      ico.setAttribute("aria-hidden", "true");
+      ico.textContent = icon;
+      const copy = document.createElement("span");
+      const code = document.createElement("code");
+      code.textContent = iss.prop;
+      copy.append(code, ` — ${iss.msg}`);
+      li.append(ico, copy);
       ul.appendChild(li);
     });
     return ul;
@@ -171,7 +186,7 @@ function entityCard(entity, result, open) {
   // A clean confirmation when nothing is wrong.
   if (!errors.length) {
     const clean = document.createElement("p");
-    clean.className = "clean" + (complete ? " clean--done" : "");
+    clean.className = "clean";
     clean.textContent = complete
       ? "✓ Complete — every required & recommended property present."
       : result.known
@@ -203,58 +218,78 @@ function entityCard(entity, result, open) {
   return card;
 }
 
-function parseErrorCard(msg) {
-  const card = document.createElement("div");
-  card.className = "card parse-err";
-  const body = document.createElement("div");
-  body.className = "parse-error-body";
-  const title = document.createElement("strong");
-  title.textContent = "✕ Parse error";
+function parseErrorRow(msg) {
+  const row = document.createElement("div");
+  row.className = "row parse-err";
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.dataset.state = "error";
+  dot.setAttribute("aria-hidden", "true");
+  const main = document.createElement("span");
+  main.className = "row-main";
+  const title = document.createElement("span");
+  title.className = "row-title";
+  title.textContent = "Parse error";
   const message = document.createElement("span");
+  message.className = "row-sub";
   message.textContent = msg;
-  body.append(title, message);
-  card.appendChild(body);
-  return card;
+  main.append(title, message);
+  row.append(dot, main);
+  return row;
 }
 
-function emptyState(title, note, mark = "◇") {
+function emptyState(title, note) {
   const empty = document.createElement("div");
   empty.className = "empty";
-  const icon = document.createElement("span");
-  icon.className = "empty-mark";
-  icon.setAttribute("aria-hidden", "true");
-  icon.textContent = mark;
   const heading = document.createElement("strong");
   heading.textContent = title;
   const copy = document.createElement("span");
   copy.textContent = note;
-  empty.append(icon, heading, copy);
+  empty.append(heading, copy);
   return empty;
 }
 
 /* ---- State + init ---- */
+const MAX_TYPE_PILLS = 4;
 let extracted = { entities: [], parseErrors: [] };
 let pageUrl = "";
 let toastTimer;
+let scanRun = 0;
+let activeTabId = null;
 
 function setStatus(state, label) {
-  const chip = document.querySelector(".status-chip");
-  chip.dataset.state = state;
+  document.querySelector(".hero").dataset.state = state;
   document.getElementById("summary").textContent = label;
 }
 
-function setOverview({ title, note, items = 0, errors = 0, suggestions = 0 }) {
-  document.getElementById("scan-title").textContent = title;
-  document.getElementById("scan-note").textContent = note;
-  document.getElementById("item-count").textContent = String(items);
-  document.getElementById("error-count").textContent = String(errors);
-  document.getElementById("suggestion-count").textContent =
-    String(suggestions);
+function setCount(count) {
+  document.getElementById("item-count").textContent =
+    count === null ? "—" : String(count);
+  document.getElementById("item-word").textContent = count === 1 ? "item" : "items";
+}
+
+// One pill per entity with its @type: solid when it has errors.
+function renderTypePills(validated) {
+  const root = document.getElementById("type-pills");
+  root.replaceChildren();
+  validated.slice(0, MAX_TYPE_PILLS).forEach(({ result }) => {
+    const pill = document.createElement("span");
+    pill.className = "type-pill";
+    if (result.level === "err") pill.dataset.state = "error";
+    pill.textContent = result.type;
+    root.appendChild(pill);
+  });
+  if (validated.length > MAX_TYPE_PILLS) {
+    const more = document.createElement("span");
+    more.className = "type-more";
+    more.textContent = `+${validated.length - MAX_TYPE_PILLS}`;
+    root.appendChild(more);
+  }
 }
 
 function pageHost() {
   try {
-    return new URL(pageUrl).hostname.replace(/^www\./, "");
+    return new URL(pageUrl).hostname.replace(/^www\./, "") || "Current tab";
   } catch {
     return "Current tab";
   }
@@ -275,14 +310,16 @@ function setEntityActionsEnabled(enabled) {
   document.getElementById("collapse-all").disabled = !enabled;
 }
 
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 function render() {
   const root = document.getElementById("results");
   root.replaceChildren();
 
-  extracted.parseErrors.forEach((message, index) => {
-    const card = parseErrorCard(message);
-    card.style.setProperty("--delay", `${Math.min(index, 8) * 45}ms`);
-    root.appendChild(card);
+  extracted.parseErrors.forEach((message) => {
+    root.appendChild(parseErrorRow(message));
   });
 
   if (!extracted.entities.length) {
@@ -290,18 +327,17 @@ function render() {
       root.appendChild(
         emptyState(
           "No structured data found",
-          "No JSON-LD or Microdata was found in the rendered page.",
-          "◇"
+          "No JSON-LD or Microdata was found in the rendered page."
         )
       );
     }
-    const hasParseErrors = extracted.parseErrors.length > 0;
-    setStatus(hasParseErrors ? "error" : "empty", hasParseErrors ? "Parse issue" : "No schema");
-    setOverview({
-      title: hasParseErrors ? "Structured data could not be parsed" : "No schema items found",
-      note: `${pageHost()} · live rendered DOM`,
-      errors: extracted.parseErrors.length
-    });
+    const parseErrors = extracted.parseErrors.length;
+    setCount(0);
+    renderTypePills([]);
+    setStatus(
+      parseErrors ? "error" : "empty",
+      parseErrors ? `${plural(parseErrors, "parse error")}` : "No schema"
+    );
     document.getElementById("copy-all").disabled = true;
     setEntityActionsEnabled(false);
     return;
@@ -310,107 +346,139 @@ function render() {
   let errors = extracted.parseErrors.length;
   let suggestions = 0;
   const validated = extracted.entities.map((entity) => {
-    const result = window.validateEntity(entity.data, true);
+    // Microdata has no @context, so the @context check is JSON-LD only.
+    const result = window.validateEntity(entity.data, true, entity.format);
     errors += result.issues.filter((issue) => issue.level === "err").length;
     suggestions += result.issues.filter((issue) => issue.level === "suggest").length;
     return { entity, result };
   });
 
-  // Cards start collapsed — the user opens each item themselves.
-  validated.forEach(({ entity, result }, index) => {
-    const card = entityCard(entity, result, false);
-    card.style.setProperty(
-      "--delay",
-      `${Math.min(index + extracted.parseErrors.length, 8) * 45}ms`
-    );
-    root.appendChild(card);
+  // Rows start collapsed — the user opens each item themselves.
+  validated.forEach(({ entity, result }) => {
+    root.appendChild(entityCard(entity, result, false));
   });
 
-  const itemCount = extracted.entities.length;
-  setStatus(errors ? "error" : "ok", errors ? "Needs attention" : "All clear");
-  setOverview({
-    title: `${itemCount} schema item${itemCount === 1 ? "" : "s"} found`,
-    note: `${pageHost()} · live rendered DOM`,
-    items: itemCount,
-    errors,
-    suggestions
-  });
+  setCount(extracted.entities.length);
+  renderTypePills(validated);
+  const allComplete = validated.every(({ result }) => isComplete(result));
+  setStatus(
+    errors ? "error" : "ok",
+    errors || suggestions
+      ? `${plural(errors, "error")} · ${suggestions} optional`
+      : allComplete
+        ? "All complete"
+        : "No errors"
+  );
   document.getElementById("copy-all").disabled = false;
   setEntityActionsEnabled(true);
 }
 
+function showFailure(title, note, status, label) {
+  extracted = { entities: [], parseErrors: [] };
+  document.getElementById("results").replaceChildren(emptyState(title, note));
+  setCount(null);
+  renderTypePills([]);
+  setStatus(status, label);
+  document.getElementById("copy-all").disabled = true;
+  setEntityActionsEnabled(false);
+}
+
 async function init() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // A tab switch or a finished load can start a scan while one is running;
+  // only the newest may write to the panel.
+  const run = ++scanRun;
+  setStatus("scanning", "Scanning");
+  let tab;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    tab = null;
+  }
+  if (run !== scanRun) return;
+  const tabChanged = (tab ? tab.id : null) !== activeTabId;
+  activeTabId = tab ? tab.id : null;
   pageUrl = (tab && tab.url) || "";
-  setOverview({
-    title: "Reading structured data…",
-    note: `${pageHost()} · live rendered DOM`
-  });
+  document.getElementById("page-host").textContent = pageHost();
+  // Results from another tab must not stay on screen (or in Copy JSON).
+  if (tabChanged) {
+    showFailure("Reading this page", "Looking for JSON-LD and Microdata…", "scanning", "Scanning");
+  }
 
   const restricted = /^(chrome|edge|about|chrome-extension|view-source|https:\/\/chromewebstore)/.test(pageUrl);
   if (!tab || restricted) {
-    document.getElementById("results").replaceChildren(
-      emptyState(
-        "Can't inspect this page",
-        "Browser pages and the Chrome Web Store are protected by Chrome.",
-        "—"
-      )
+    showFailure(
+      "Can't inspect this page",
+      "Browser pages and the Chrome Web Store are protected by Chrome.",
+      "empty",
+      "Unavailable"
     );
-    setStatus("empty", "Unavailable");
-    setOverview({
-      title: "This page can't be inspected",
-      note: "Open a normal website, then try again."
-    });
-    document.getElementById("copy-all").disabled = true;
     document.getElementById("rich-results").disabled = true;
-    setEntityActionsEnabled(false);
     return;
   }
 
+  let result;
   try {
     const [res] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: extractStructuredData
     });
-    extracted = (res && res.result) || { entities: [], parseErrors: [] };
+    result = (res && res.result) || { entities: [], parseErrors: [] };
   } catch (e) {
-    document.getElementById("results").replaceChildren(
-      emptyState(
+    if (run !== scanRun) return;
+    // No URL means Chrome has not given this tab to Schema Sift: activeTab
+    // covers only the tab the toolbar icon was clicked on.
+    if (!tab.url) {
+      showFailure(
+        "Click Schema Sift to inspect this tab",
+        "Chrome shares a tab with the extension only after you click its toolbar icon on that tab.",
+        "error",
+        "Needs access"
+      );
+    } else {
+      showFailure(
         "Couldn't read the page",
         e && e.message ? e.message : "Chrome did not allow access to this tab.",
-        "!"
-      )
-    );
-    setStatus("error", "Scan failed");
-    setOverview({
-      title: "Page scan failed",
-      note: `${pageHost()} · try reloading the page`,
-      errors: 1
-    });
-    document.getElementById("copy-all").disabled = true;
-    setEntityActionsEnabled(false);
+        "error",
+        "Scan failed"
+      );
+    }
+    document.getElementById("rich-results").disabled = !/^https?:/i.test(pageUrl);
     return;
   }
+  if (run !== scanRun) return;
+  extracted = result;
   document.getElementById("rich-results").disabled = false;
   render();
 }
 
 /* ---- Footer actions ---- */
-document.getElementById("rich-results").addEventListener("click", () => {
-  const url = pageUrl
-    ? "https://search.google.com/test/rich-results?url=" + encodeURIComponent(pageUrl)
-    : "https://search.google.com/test/rich-results";
-  chrome.tabs.create({ url });
+document.getElementById("rich-results").addEventListener("click", async () => {
+  // Ask for the tab in view at click time, so a stale scan never sends
+  // another page to Google.
+  let url = "";
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    url = (tab && tab.url) || "";
+  } catch {
+    url = "";
+  }
+  chrome.tabs.create({
+    url: /^https?:/i.test(url)
+      ? "https://search.google.com/test/rich-results?url=" + encodeURIComponent(url)
+      : "https://search.google.com/test/rich-results"
+  });
 });
 
+document.getElementById("rescan").addEventListener("click", () => init());
+
 document.getElementById("expand-all").addEventListener("click", () => {
-  document.querySelectorAll("#results > details.card").forEach((card) => {
+  document.querySelectorAll("#results > details.entity").forEach((card) => {
     card.open = true;
   });
 });
 
 document.getElementById("collapse-all").addEventListener("click", () => {
-  document.querySelectorAll("#results > details.card").forEach((card) => {
+  document.querySelectorAll("#results > details.entity").forEach((card) => {
     card.open = false;
   });
 });
@@ -420,15 +488,26 @@ document.getElementById("copy-all").addEventListener("click", async () => {
   try {
     const json = JSON.stringify(payload, null, 2);
     await navigator.clipboard.writeText(json);
-    const label = document.getElementById("copy-label");
-    label.textContent = "Copied";
     showToast(`${payload.length} schema item${payload.length === 1 ? "" : "s"} copied`);
-    setTimeout(() => {
-      label.textContent = "Copy JSON";
-    }, 1200);
   } catch {
     showToast("Clipboard unavailable — try again");
   }
+});
+
+// The side panel stays open across tab switches and navigations: follow the
+// tab in view so the results, Copy JSON and Rich Results Test belong to it.
+let panelWindowId = null;
+chrome.windows
+  .getCurrent()
+  .then((currentWindow) => {
+    panelWindowId = currentWindow.id;
+  })
+  .catch(() => {});
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  if (panelWindowId === null || activeInfo.windowId === panelWindowId) init();
+});
+chrome.tabs.onUpdated.addListener((updatedTabId, changeInfo) => {
+  if (updatedTabId === activeTabId && changeInfo.status === "complete") init();
 });
 
 init();

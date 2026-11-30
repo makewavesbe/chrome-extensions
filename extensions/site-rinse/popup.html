@@ -5,123 +5,88 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SiteRinse</title>
     <script src="surface.js"></script>
-    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <div class="backdrop" aria-hidden="true">
-      <span class="wash wash-one"></span>
-      <span class="wash wash-two"></span>
-      <span class="grain"></span>
-    </div>
-
     <main class="shell">
-      <header class="app-header">
-        <div class="brand">
-          <img class="app-icon" src="icons/icon48.png" alt="" />
-          <div>
-            <h1>SiteRinse</h1>
-            <p>Reset one site, not your browser</p>
-          </div>
+      <header class="hero" data-state="busy">
+        <div class="hero-top">
+          <svg class="hero-glyph" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(12 12) scale(1.129) translate(-12 -11.75)" stroke-width="2.13"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.500M19.5 4v3.800h-3.800"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></g></svg>
+          <h1>SiteRinse</h1>
+          <span class="hero-host" id="hero-host">Current tab</span>
         </div>
-        <span class="status-chip" data-state="busy">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="status" role="status" aria-live="polite">Inspecting</span>
-        </span>
+        <div class="hero-line">
+          <span class="hero-number"><span id="kind-count">—</span> <span>stored</span></span>
+          <span class="hero-status">
+            <span class="origin" id="origin">Reading origin…</span>
+            <span id="status" role="status" aria-live="polite">Inspecting</span>
+          </span>
+        </div>
+        <div class="hero-graphic kinds" id="kinds" aria-hidden="true">
+          <span class="kind" data-kind="storage">Storage</span>
+          <span class="kind" data-kind="databases">Databases</span>
+          <span class="kind" data-kind="cache">Cache</span>
+          <span class="kind" data-kind="cookies">Cookies</span>
+          <span class="kind" data-kind="workers">Workers</span>
+        </div>
       </header>
 
-      <section class="content" aria-labelledby="site-heading">
-        <div class="section-heading">
-          <div>
-            <h2 id="site-heading">Current site</h2>
-            <p id="origin">Reading origin…</p>
-          </div>
-          <button
-            class="icon-button"
-            id="refresh"
-            type="button"
-            aria-label="Inspect site again"
-            title="Inspect site again"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M15.5 6.2A6.5 6.5 0 1 0 16 13"></path>
-              <path d="M12.2 6.2h3.6V2.6"></path>
-            </svg>
-          </button>
-        </div>
+      <h2 class="label" id="data-heading">Site data to clear</h2>
+      <fieldset id="data-types" class="card data-types" aria-labelledby="data-heading" disabled>
+        <label class="row data-row">
+          <input class="check" type="checkbox" name="localStorage" checked />
+          <span class="row-main">
+            <span class="row-title">Local &amp; session storage</span>
+            <span class="row-sub" id="local-count">Reading…</span>
+          </span>
+        </label>
+        <label class="row data-row">
+          <input class="check" type="checkbox" name="indexedDB" />
+          <span class="row-main">
+            <span class="row-title">IndexedDB &amp; Cache Storage</span>
+            <span class="row-sub" id="database-count">Reading…</span>
+          </span>
+        </label>
+        <label class="row data-row">
+          <input class="check" type="checkbox" name="cache" checked />
+          <span class="row-main">
+            <span class="row-title">HTTP cache for this origin</span>
+            <span class="row-sub">Forces fresh assets on the next load</span>
+          </span>
+        </label>
+        <label class="row data-row">
+          <input class="check" type="checkbox" name="cookies" />
+          <span class="row-main">
+            <span class="row-title">Cookies</span>
+            <span class="row-sub" id="cookie-count">May sign you out across this domain</span>
+          </span>
+        </label>
+        <label class="row data-row">
+          <input class="check" type="checkbox" name="serviceWorkers" />
+          <span class="row-main">
+            <span class="row-title">Service workers</span>
+            <span class="row-sub" id="worker-count">Use for stubborn offline apps</span>
+          </span>
+        </label>
+      </fieldset>
 
-        <fieldset id="data-types" class="data-types" disabled>
-          <legend class="sr-only">Site data to clear</legend>
+      <p class="note">IndexedDB and Cache Storage start unticked: web apps keep unsynced drafts there.</p>
 
-          <label class="data-row glass">
-            <span class="check-wrap">
-              <input type="checkbox" name="localStorage" checked />
-              <span class="checkmark" aria-hidden="true"></span>
-            </span>
-            <span class="data-copy">
-              <b>Local &amp; session storage</b>
-              <small id="local-count">Reading…</small>
-            </span>
-          </label>
+      <p id="warning" class="warning" role="status" hidden>
+        This cannot be undone. Cookies may cover the whole registrable domain.
+      </p>
 
-          <label class="data-row glass">
-            <span class="check-wrap">
-              <input type="checkbox" name="indexedDB" checked />
-              <span class="checkmark" aria-hidden="true"></span>
-            </span>
-            <span class="data-copy">
-              <b>IndexedDB &amp; Cache Storage</b>
-              <small id="database-count">Reading…</small>
-            </span>
-          </label>
-
-          <label class="data-row glass">
-            <span class="check-wrap">
-              <input type="checkbox" name="cache" checked />
-              <span class="checkmark" aria-hidden="true"></span>
-            </span>
-            <span class="data-copy">
-              <b>HTTP cache for this origin</b>
-              <small>Forces fresh assets on the next load</small>
-            </span>
-          </label>
-
-          <label class="data-row glass">
-            <span class="check-wrap">
-              <input type="checkbox" name="cookies" />
-              <span class="checkmark" aria-hidden="true"></span>
-            </span>
-            <span class="data-copy">
-              <b>Cookies</b>
-              <small id="cookie-count">May sign you out across this domain</small>
-            </span>
-          </label>
-
-          <label class="data-row glass">
-            <span class="check-wrap">
-              <input type="checkbox" name="serviceWorkers" />
-              <span class="checkmark" aria-hidden="true"></span>
-            </span>
-            <span class="data-copy">
-              <b>Service workers</b>
-              <small id="worker-count">Use for stubborn offline apps</small>
-            </span>
-          </label>
-        </fieldset>
-
-        <div id="warning" class="warning" role="status" hidden>
-          This cannot be undone. Cookies may cover the whole registrable domain.
-        </div>
-
-        <div class="button-row actions">
-          <button class="button button-primary" id="clear" type="button" disabled>
-            Clear selected data
-          </button>
-          <button class="button button-secondary" id="reload" type="button" hidden>
-            Reload page
-          </button>
-        </div>
-      </section>
+      <div class="bar glass">
+        <button class="bar-round glass" id="refresh" type="button" aria-label="Inspect site again" title="Inspect site again">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"></path>
+            <path d="M19.5 4v3.8h-3.8"></path>
+          </svg>
+        </button>
+        <button class="bar-primary" id="clear" type="button" disabled>Clear selected data</button>
+        <button class="bar-primary" id="reload" type="button" hidden>Reload page</button>
+      </div>
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

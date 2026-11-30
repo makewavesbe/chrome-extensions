@@ -2,17 +2,17 @@
 
 Extract and validate structured data (JSON-LD and Microdata) from the live page.
 
-Version 0.3.3 · [Download schema-sift.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/schema-sift.zip) · [How to install](../../README.md#install)
+Version 0.4.0 · [Download schema-sift.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/schema-sift.zip) · [How to install](../../README.md#install)
 
-<img src="../../screenshots/schema-sift.png" width="380" alt="Schema Sift inspecting makewaves.be">
+<img src="../../screenshots/schema-sift.png" width="300" alt="Schema Sift inspecting makewaves.be, light"> <img src="../../screenshots/schema-sift-dark.png" width="300" alt="Schema Sift inspecting makewaves.be, dark">
 
 ## How to use it
 
-1. Click the icon on any page. Each entity found (Product, Article, BreadcrumbList…) gets a row with a **Complete**, **Optional**, **Warnings** or **Errors** label.
+1. Click the icon on any page. Each entity found (Product, Article, BreadcrumbList…) gets a row with a **Complete**, **Valid**, **Optional** or **Errors** label, and a pill with its type in the top card.
 2. Open a row to see which properties are missing, the exact property path, and the full JSON.
-3. **Copy JSON** copies everything found. **Rich Results Test** opens the page in Google's own tool for the final verdict.
+3. The copy button copies everything found as JSON. **Rich Results Test** opens the current page in Google's own tool for the final verdict. The rescan button reads the page again.
 
-Schema Sift opens in the side panel. To get a popup instead, right-click its toolbar icon and switch **Use side panel by default**.
+The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 
 It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store): Chrome blocks extensions there.
 
@@ -26,7 +26,6 @@ It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store)
 ## Permissions
 
 - `activeTab`: access to the current tab, only after you click the icon
-- `contextMenus`: the right-click option **Use side panel by default**
 - `scripting`: run its reader script in that tab
 - `sidePanel`: show its panel beside the page
 - `storage`: remember settings and results in this browser

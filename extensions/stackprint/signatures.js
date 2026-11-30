@@ -29,7 +29,7 @@
       category: "Platform",
       summary: "WordPress commerce platform",
       rules: [
-        { source: "urls", pattern: "/plugins/woocommerce/|wc-ajax=|woocommerce", weight: 94, evidence: "WooCommerce resource" },
+        { source: "urls", pattern: "/plugins/woocommerce/|[?&]wc-ajax=", weight: 94, evidence: "WooCommerce resource" },
         { source: "markers", pattern: "woocommerce|wc_cart_fragments", weight: 90, evidence: "WooCommerce page marker" },
         { source: "bodyClasses", pattern: "(?:^|\\s)woocommerce(?:-|\\s|$)", weight: 88, evidence: "WooCommerce body class" }
       ]
@@ -95,7 +95,7 @@
       category: "Framework",
       summary: "Component-based UI library",
       rules: [
-        { source: "markers", pattern: "data-reactroot|data-reactid", weight: 100, evidence: "React DOM marker" },
+        { source: "markers", pattern: "data-reactroot|data-reactid|^react-root$|^react-fiber$", weight: 100, evidence: "React DOM marker" },
         { source: "globals", pattern: "^React$", weight: 88, evidence: "React runtime" },
         { source: "scriptIds", pattern: "^__NEXT_DATA__$", weight: 86, evidence: "Next.js React marker" },
         { source: "urls", pattern: "/_next/static/", weight: 72, evidence: "Next.js React asset" }
@@ -202,7 +202,8 @@
       category: "Analytics",
       summary: "Lightweight privacy analytics",
       rules: [
-        { source: "urls", pattern: "plausible\\.io/js/|/api/event", weight: 94, evidence: "Plausible resource" },
+        { source: "urls", pattern: "(?:^|//)plausible\\.io/js/", weight: 94, evidence: "Plausible resource" },
+        { source: "markers", pattern: "^plausible-script$", weight: 92, evidence: "Plausible script tag" },
         { source: "globals", pattern: "^plausible$", weight: 90, evidence: "Plausible runtime" }
       ]
     },
@@ -259,7 +260,7 @@
       rules: [
         { source: "urls", pattern: "sdk\\.privacy-center\\.org|didomi\\.io", weight: 98, evidence: "Didomi resource" },
         { source: "globals", pattern: "^Didomi$|^didomiOnReady$", weight: 96, evidence: "Didomi runtime" },
-        { source: "cookies", pattern: "^didomi_token$|^euconsent-v2$", weight: 82, evidence: "Didomi cookie name" }
+        { source: "cookies", pattern: "^didomi_token$", weight: 82, evidence: "Didomi cookie name" }
       ]
     },
     {

@@ -45,23 +45,68 @@ async function resetAutoSleepCountdown() {
   return armedAt;
 }
 
+// Every whole-object read-modify-write on one storage key runs through its own
+// queue, so two events landing together cannot overwrite each other's change
+// (a lost dirty flag would let a half-typed form be parked).
+const storageLocks = new Map();
+
+function withLock(name, task) {
+  const previous = storageLocks.get(name) || Promise.resolve();
+  const run = previous.then(task, task);
+  storageLocks.set(
+    name,
+    run.catch(() => {})
+  );
+  return run;
+}
+
 async function getDirtyTabs() {
   const { dirtyTabs = {} } = await chrome.storage.session.get("dirtyTabs");
   return dirtyTabs;
 }
 
-async function setDirty(tabId, dirty) {
-  const dirtyTabs = await getDirtyTabs();
-  if (dirty) dirtyTabs[tabId] = true;
-  else delete dirtyTabs[tabId];
-  await chrome.storage.session.set({ dirtyTabs });
+function setDirty(tabId, dirty) {
+  return withLock("dirtyTabs", async () => {
+    const dirtyTabs = await getDirtyTabs();
+    if (dirty) dirtyTabs[tabId] = true;
+    else delete dirtyTabs[tabId];
+    await chrome.storage.session.set({ dirtyTabs });
+  });
 }
 
-async function forgetDirtyTab(tabId) {
-  const dirtyTabs = await getDirtyTabs();
-  if (!(tabId in dirtyTabs)) return;
-  delete dirtyTabs[tabId];
-  await chrome.storage.session.set({ dirtyTabs });
+function forgetDirtyTab(tabId) {
+  return withLock("dirtyTabs", async () => {
+    const dirtyTabs = await getDirtyTabs();
+    if (!(tabId in dirtyTabs)) return;
+    delete dirtyTabs[tabId];
+    await chrome.storage.session.set({ dirtyTabs });
+  });
+}
+
+// Tabs whose forms.js has reported since this worker's install or browser
+// startup. A tab open before TabTuck was installed, updated or reloaded has
+// no form watcher, so it cannot prove it holds no unsaved input.
+async function getCheckedTabs() {
+  const { checkedTabs = {} } = await chrome.storage.session.get("checkedTabs");
+  return checkedTabs;
+}
+
+function markTabChecked(tabId) {
+  return withLock("checkedTabs", async () => {
+    const checkedTabs = await getCheckedTabs();
+    if (checkedTabs[tabId]) return;
+    checkedTabs[tabId] = true;
+    await chrome.storage.session.set({ checkedTabs });
+  });
+}
+
+function forgetCheckedTab(tabId) {
+  return withLock("checkedTabs", async () => {
+    const checkedTabs = await getCheckedTabs();
+    if (!(tabId in checkedTabs)) return;
+    delete checkedTabs[tabId];
+    await chrome.storage.session.set({ checkedTabs });
+  });
 }
 
 async function getVideoTabs() {
@@ -108,27 +153,34 @@ async function getLastActive() {
 async function stampLastActive(tabIds, at = Date.now()) {
   const ids = tabIds.filter(Number.isInteger);
   if (!ids.length) return;
-  const lastActive = await getLastActive();
-  for (const id of ids) lastActive[id] = at;
-  await chrome.storage.session.set({ [LAST_ACTIVE_KEY]: lastActive });
+  await withLock(LAST_ACTIVE_KEY, async () => {
+    const lastActive = await getLastActive();
+    for (const id of ids) lastActive[id] = at;
+    await chrome.storage.session.set({ [LAST_ACTIVE_KEY]: lastActive });
+  });
 }
 
-async function forgetLastActive(tabId) {
-  const lastActive = await getLastActive();
-  if (!(tabId in lastActive)) return;
-  delete lastActive[tabId];
-  await chrome.storage.session.set({ [LAST_ACTIVE_KEY]: lastActive });
+function forgetLastActive(tabId) {
+  return withLock(LAST_ACTIVE_KEY, async () => {
+    const lastActive = await getLastActive();
+    if (!(tabId in lastActive)) return;
+    delete lastActive[tabId];
+    await chrome.storage.session.set({ [LAST_ACTIVE_KEY]: lastActive });
+  });
 }
 
 // Chrome's tab.lastAccessed only moves when a tab becomes active, so a tab
 // used for an hour would look idle the moment you leave it. Record when each
 // tab stops being the active tab of its window instead.
 async function noteTabActivated(tabId, windowId) {
-  const { [ACTIVE_BY_WINDOW_KEY]: activeByWindow = {} } =
-    await chrome.storage.session.get(ACTIVE_BY_WINDOW_KEY);
-  const previous = activeByWindow[windowId];
-  activeByWindow[windowId] = tabId;
-  await chrome.storage.session.set({ [ACTIVE_BY_WINDOW_KEY]: activeByWindow });
+  const previous = await withLock(ACTIVE_BY_WINDOW_KEY, async () => {
+    const { [ACTIVE_BY_WINDOW_KEY]: activeByWindow = {} } =
+      await chrome.storage.session.get(ACTIVE_BY_WINDOW_KEY);
+    const before = activeByWindow[windowId];
+    activeByWindow[windowId] = tabId;
+    await chrome.storage.session.set({ [ACTIVE_BY_WINDOW_KEY]: activeByWindow });
+    return before;
+  });
   await stampLastActive(previous === undefined ? [tabId] : [previous, tabId]);
 }
 
@@ -137,30 +189,41 @@ async function getSleepRecords() {
   return sleepRecords;
 }
 
-async function saveSleepRecord(key, record) {
-  const sleepRecords = await getSleepRecords();
-  sleepRecords[key] = record;
-  await chrome.storage.local.set({ sleepRecords });
+// change(records) edits the object in place and returns true when it changed.
+function updateSleepRecords(change) {
+  return withLock("sleepRecords", async () => {
+    const sleepRecords = await getSleepRecords();
+    if (change(sleepRecords)) await chrome.storage.local.set({ sleepRecords });
+  });
+}
+
+function saveSleepRecord(key, record) {
+  return updateSleepRecords((sleepRecords) => {
+    sleepRecords[key] = record;
+    return true;
+  });
 }
 
 async function removeSleepRecord(key) {
   if (!key) return;
-  const sleepRecords = await getSleepRecords();
-  if (!(key in sleepRecords)) return;
-  delete sleepRecords[key];
-  await chrome.storage.local.set({ sleepRecords });
+  await updateSleepRecords((sleepRecords) => {
+    if (!(key in sleepRecords)) return false;
+    delete sleepRecords[key];
+    return true;
+  });
 }
 
-async function removeSleepRecordsForTab(tabId) {
-  const sleepRecords = await getSleepRecords();
-  let changed = false;
-  for (const [key, record] of Object.entries(sleepRecords)) {
-    if (record.tabId === tabId) {
-      delete sleepRecords[key];
-      changed = true;
+function removeSleepRecordsForTab(tabId) {
+  return updateSleepRecords((sleepRecords) => {
+    let changed = false;
+    for (const [key, record] of Object.entries(sleepRecords)) {
+      if (record.tabId === tabId) {
+        delete sleepRecords[key];
+        changed = true;
+      }
     }
-  }
-  if (changed) await chrome.storage.local.set({ sleepRecords });
+    return changed;
+  });
 }
 
 async function getShelfRecords() {
@@ -168,8 +231,12 @@ async function getShelfRecords() {
   return shelfRecords;
 }
 
-async function setShelfRecords(shelfRecords) {
-  await chrome.storage.local.set({ shelfRecords });
+// change(list) returns the new list; read and write happen under one lock.
+function updateShelfRecords(change) {
+  return withLock("shelfRecords", async () => {
+    const shelfRecords = change(await getShelfRecords());
+    await chrome.storage.local.set({ shelfRecords });
+  });
 }
 
 function isWebUrl(url) {
@@ -200,7 +267,14 @@ function normalizeDomain(value) {
     const parsed = new URL(
       candidate.includes("://") ? candidate : `https://${candidate}`
     );
-    return parsed.hostname.replace(/^www\./, "").replace(/\.$/, "");
+    // A saved domain already covers its subdomains, so "*.example.com" means
+    // example.com. Any other wildcard would be stored and match nothing.
+    const host = parsed.hostname
+      .replace(/^\*\./, "")
+      .replace(/^www\./, "")
+      .replace(/\.$/, "");
+    if (!host || host.includes("*")) return "";
+    return host;
   } catch {
     return "";
   }
@@ -245,9 +319,12 @@ function protectionReason(
   settings,
   dirtyTabs,
   videoTabs,
+  checkedTabs,
   { allowActive = false } = {}
 ) {
   if (!tab?.id) return "This tab is unavailable";
+  // Private windows are never parked, so their addresses never reach storage.
+  if (tab.incognito) return "Private window";
   if (isSleepingUrl(tab.url)) return "Already sleeping";
   if (!allowActive && tab.active) return "Currently in use";
   if (!isWebUrl(tab.url)) return "Chrome pages cannot sleep";
@@ -256,6 +333,7 @@ function protectionReason(
   if (settings.protectAudio && tab.audible) return "Playing audio";
   if (settings.protectVideo && videoTabs[tab.id]) return "Video in progress";
   if (dirtyTabs[tab.id]) return "Unsaved form changes";
+  if (!checkedTabs[tab.id]) return "Not checked yet · reload this tab";
   if (isAllowlisted(tab.url, settings.allowlist)) return "Kept awake for this site";
   return "";
 }
@@ -338,15 +416,29 @@ async function deepSleepAllParked(windowId) {
 
 async function sleepTabs(tabs, { idleOnly = false } = {}) {
   const settings = await getSettings();
-  const dirtyTabs = await getDirtyTabs();
-  const videoTabs = await getVideoTabs();
   const autoSleepArmedAt = idleOnly ? await getAutoSleepArmedAt() : 0;
-  const lastActive = idleOnly ? await getLastActive() : {};
   const cutoff = Date.now() - settings.idleMinutes * 60_000;
   let count = 0;
 
-  for (const tab of tabs) {
-    if (protectionReason(tab, settings, dirtyTabs, videoTabs)) continue;
+  for (const snapshotTab of tabs) {
+    // Parking a tab takes several awaits, so the list passed in goes stale:
+    // re-read the tab and its protection state right before each decision.
+    let tab;
+    try {
+      tab = await chrome.tabs.get(snapshotTab.id);
+    } catch {
+      continue;
+    }
+    if (tab.active || tab.url !== snapshotTab.url) continue;
+    const [dirtyTabs, videoTabs, checkedTabs, lastActive] = await Promise.all([
+      getDirtyTabs(),
+      getVideoTabs(),
+      getCheckedTabs(),
+      idleOnly ? getLastActive() : {},
+    ]);
+    if (protectionReason(tab, settings, dirtyTabs, videoTabs, checkedTabs)) {
+      continue;
+    }
     const lastActivity = Math.max(
       tab.lastAccessed ?? 0,
       lastActive[tab.id] ?? 0,
@@ -361,15 +453,21 @@ async function sleepTabs(tabs, { idleOnly = false } = {}) {
 }
 
 async function sleepCurrentTab(tabId) {
-  const [tab, settings, dirtyTabs, videoTabs] = await Promise.all([
+  const [tab, settings, dirtyTabs, videoTabs, checkedTabs] = await Promise.all([
     chrome.tabs.get(tabId),
     getSettings(),
     getDirtyTabs(),
     getVideoTabs(),
+    getCheckedTabs(),
   ]);
-  const reason = protectionReason(tab, settings, dirtyTabs, videoTabs, {
-    allowActive: true,
-  });
+  const reason = protectionReason(
+    tab,
+    settings,
+    dirtyTabs,
+    videoTabs,
+    checkedTabs,
+    { allowActive: true }
+  );
   if (reason) return { slept: false, reason };
 
   const slept = await parkTab(tab);
@@ -427,10 +525,10 @@ async function stashSleepingTabs() {
   const tabs = (await chrome.tabs.query({})).filter((tab) =>
     isSleepingUrl(tab.url)
   );
-  let shelfRecords = await getShelfRecords();
   let count = 0;
 
   for (const tab of tabs) {
+    if (tab.incognito) continue;
     const details = await detailsForSleepingTab(tab);
     if (!details.url || !isWebUrl(details.url)) continue;
 
@@ -441,16 +539,17 @@ async function stashSleepingTabs() {
       favicon: details.favicon || "",
       savedAt: Date.now(),
     };
-    shelfRecords = [item, ...shelfRecords];
-    await setShelfRecords(shelfRecords);
+    // Saved before the tab closes, so the address is never only in the tab.
+    await updateShelfRecords((list) => [item, ...list]);
 
     try {
       await chrome.tabs.remove(tab.id);
       await removeSleepRecord(details.key);
       count += 1;
     } catch {
-      shelfRecords = shelfRecords.filter((record) => record.id !== item.id);
-      await setShelfRecords(shelfRecords);
+      await updateShelfRecords((list) =>
+        list.filter((record) => record.id !== item.id)
+      );
     }
   }
 
@@ -465,8 +564,8 @@ async function openShelfItem(itemId) {
 
   try {
     await chrome.tabs.create({ url: item.url, active: true });
-    await setShelfRecords(
-      shelfRecords.filter((record) => record.id !== itemId)
+    await updateShelfRecords((list) =>
+      list.filter((record) => record.id !== itemId)
     );
     return true;
   } catch {
@@ -475,14 +574,15 @@ async function openShelfItem(itemId) {
 }
 
 async function openAllShelfItems() {
-  let shelfRecords = await getShelfRecords();
+  const shelfRecords = await getShelfRecords();
   let count = 0;
 
   for (const item of [...shelfRecords].reverse()) {
     try {
       await chrome.tabs.create({ url: item.url, active: false });
-      shelfRecords = shelfRecords.filter((record) => record.id !== item.id);
-      await setShelfRecords(shelfRecords);
+      await updateShelfRecords((list) =>
+        list.filter((record) => record.id !== item.id)
+      );
       count += 1;
     } catch {
       // Keep records that Chrome could not reopen.
@@ -508,11 +608,13 @@ async function setDomainAllowed(value, allowed) {
   const domain = normalizeDomain(value);
   if (!domain) return "";
 
-  const settings = await getSettings();
-  const next = new Set(settings.allowlist);
-  if (allowed) next.add(domain);
-  else next.delete(domain);
-  await chrome.storage.local.set({ allowlist: [...next].sort() });
+  await withLock("allowlist", async () => {
+    const settings = await getSettings();
+    const next = new Set(settings.allowlist);
+    if (allowed) next.add(domain);
+    else next.delete(domain);
+    await chrome.storage.local.set({ allowlist: [...next].sort() });
+  });
   return domain;
 }
 
@@ -521,28 +623,47 @@ async function setSiteAllowed(url, allowed) {
 }
 
 async function buildSnapshot() {
-  const [tabs, settings, dirtyTabs, videoTabs, records, shelfRecords] =
-    await Promise.all([
-      chrome.tabs.query({}),
-      getSettings(),
-      getDirtyTabs(),
-      getVideoTabs(),
-      getSleepRecords(),
-      getShelfRecords(),
-    ]);
+  const [
+    tabs,
+    settings,
+    dirtyTabs,
+    videoTabs,
+    checkedTabs,
+    records,
+    shelfRecords,
+  ] = await Promise.all([
+    chrome.tabs.query({}),
+    getSettings(),
+    getDirtyTabs(),
+    getVideoTabs(),
+    getCheckedTabs(),
+    getSleepRecords(),
+    getShelfRecords(),
+  ]);
   const [current] = await chrome.tabs.query({
     active: true,
     lastFocusedWindow: true,
   });
   const sleeping = tabs.filter((tab) => isSleepingUrl(tab.url));
   const eligible = tabs.filter(
-    (tab) => !protectionReason(tab, settings, dirtyTabs, videoTabs)
+    (tab) =>
+      !protectionReason(tab, settings, dirtyTabs, videoTabs, checkedTabs)
   );
   const currentReason = current
-    ? protectionReason(current, settings, dirtyTabs, videoTabs, {
+    ? protectionReason(current, settings, dirtyTabs, videoTabs, checkedTabs, {
         allowActive: true,
       })
     : "No active tab";
+  // One cell per tab of the current window for the panel's tab strip.
+  const windowTabs = current
+    ? tabs
+        .filter((tab) => tab.windowId === current.windowId)
+        .sort((a, b) => a.index - b.index)
+        .map((tab) => ({
+          sleeping: isSleepingUrl(tab.url),
+          active: tab.id === current.id,
+        }))
+    : [];
   const sleepingTabs = sleeping.map((tab) => {
     const key = sleepKeyFromUrl(tab.url);
     const details = records[key] || fallbackDetailsFromUrl(tab.url);
@@ -568,7 +689,12 @@ async function buildSnapshot() {
     current: current
       ? {
           id: current.id,
-          host: hostOf(originalUrlForTab(current)),
+          // Only web pages have a site to keep awake; chrome:// and private
+          // tabs show no host.
+          host:
+            current.incognito || !isWebUrl(originalUrlForTab(current))
+              ? ""
+              : hostOf(originalUrlForTab(current)),
           allowlisted: isAllowlisted(
             originalUrlForTab(current),
             settings.allowlist
@@ -577,6 +703,7 @@ async function buildSnapshot() {
           reason: currentReason,
         }
       : null,
+    windowTabs,
     sleepingTabs,
     shelfTabs: [...shelfRecords].sort((a, b) => b.savedAt - a.savedAt),
   };
@@ -611,27 +738,26 @@ async function reconcileAlarm() {
 }
 
 async function reconcileSleepRecords() {
-  const [tabs, records] = await Promise.all([
-    chrome.tabs.query({}),
-    getSleepRecords(),
-  ]);
+  const tabs = await chrome.tabs.query({});
   const live = new Map();
   for (const tab of tabs) {
     const key = sleepKeyFromUrl(tab.url);
     if (key) live.set(key, tab.id);
   }
 
-  let changed = false;
-  for (const [key, record] of Object.entries(records)) {
-    if (!live.has(key)) {
-      delete records[key];
-      changed = true;
-    } else if (record.tabId !== live.get(key)) {
-      record.tabId = live.get(key);
-      changed = true;
+  await updateSleepRecords((records) => {
+    let changed = false;
+    for (const [key, record] of Object.entries(records)) {
+      if (!live.has(key)) {
+        delete records[key];
+        changed = true;
+      } else if (record.tabId !== live.get(key)) {
+        record.tabId = live.get(key);
+        changed = true;
+      }
     }
-  }
-  if (changed) await chrome.storage.local.set({ sleepRecords: records });
+    return changed;
+  });
 }
 
 async function buildMenus() {
@@ -658,6 +784,11 @@ async function buildMenus() {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
+  // Content scripts in tabs that were open before this install, update or
+  // reload are cut off from the new worker; those tabs must report again.
+  await withLock("checkedTabs", () =>
+    chrome.storage.session.remove("checkedTabs")
+  );
   await resetAutoSleepCountdown();
   await reconcileAlarm();
   await reconcileSleepRecords();
@@ -707,12 +838,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     await setSleepSurfaceReady(tabId, false);
   }
 
+  // Dirty and video flags are not cleared here: a download or mailto: link
+  // also reports "loading" while the form stays on screen. Each new document
+  // reports its own clean state from forms.js once it has loaded.
   if (changeInfo.status === "loading" && !isSleepingUrl(changeInfo.url)) {
-    await Promise.all([
-      setDirty(tabId, false),
-      setVideo(tabId, false),
-      setSleepSurfaceReady(tabId, false),
-    ]);
+    await setSleepSurfaceReady(tabId, false);
   }
 
   if (changeInfo.url && !isSleepingUrl(changeInfo.url)) {
@@ -739,6 +869,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await Promise.all([
     forgetDirtyTab(tabId),
+    forgetCheckedTab(tabId),
     forgetVideoTab(tabId),
     setSleepSurfaceReady(tabId, false),
     removeSleepRecordsForTab(tabId),
@@ -750,17 +881,19 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 // Discarding can give a tab a new id; keep the sleep record pointing at it so
 // leaving the tab by hand still cleans the record up.
 chrome.tabs.onReplaced.addListener(async (addedTabId, removedTabId) => {
-  const sleepRecords = await getSleepRecords();
-  let changed = false;
-  for (const record of Object.values(sleepRecords)) {
-    if (record.tabId === removedTabId) {
-      record.tabId = addedTabId;
-      changed = true;
+  await updateSleepRecords((sleepRecords) => {
+    let changed = false;
+    for (const record of Object.values(sleepRecords)) {
+      if (record.tabId === removedTabId) {
+        record.tabId = addedTabId;
+        changed = true;
+      }
     }
-  }
-  if (changed) await chrome.storage.local.set({ sleepRecords });
+    return changed;
+  });
   await Promise.all([
     forgetDirtyTab(removedTabId),
+    forgetCheckedTab(removedTabId),
     forgetVideoTab(removedTabId),
     setSleepSurfaceReady(removedTabId, false),
     forgetLastActive(removedTabId),
@@ -790,6 +923,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const tabs = await chrome.tabs.query({ windowId: tab.windowId });
     await sleepTabs(tabs);
   } else if (info.menuItemId === "keep-site-awake") {
+    if (tab.incognito) return;
     await setSiteAllowed(originalUrlForTab(tab), true);
   }
 });
@@ -797,7 +931,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     if (message.type === "formDirty") {
-      if (sender.tab?.id) await setDirty(sender.tab.id, Boolean(message.dirty));
+      if (sender.tab?.id) {
+        await setDirty(sender.tab.id, Boolean(message.dirty));
+        await markTabChecked(sender.tab.id);
+      }
       return { ok: true };
     }
 
@@ -926,7 +1063,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         active: true,
         lastFocusedWindow: true,
       });
-      const host = tab
+      const host = tab && !tab.incognito
         ? await setSiteAllowed(
             originalUrlForTab(tab),
             Boolean(message.allowed)

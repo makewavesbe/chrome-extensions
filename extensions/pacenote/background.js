@@ -57,21 +57,39 @@ async function runTest(url) {
 // ---------- Automatic backup ----------
 // Removing an unpacked extension card deletes its storage, so every change to
 // the history is also written to Downloads/Pacenote backups (one file per day).
+// A service worker has no URL.createObjectURL, so the file goes out as a
+// data: URL. Chrome refuses URLs over 2 MB, so a history that large is backed
+// up without its page screenshots, and the panel says so.
 
+const MAX_DATA_URL = 1_900_000;
 let backupTimer = 0;
 
 chrome.downloads.setUiOptions({ enabled: true }).catch(() => {});
 
+function scheduleBackup(delay) {
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(() => backup().catch(recordBackupError), delay);
+}
+
 // First backup right after installing or updating, before any new change.
-chrome.runtime.onInstalled.addListener(() => {
-  setTimeout(() => backup().catch(() => {}), 5000);
-});
+chrome.runtime.onInstalled.addListener(() => scheduleBackup(5000));
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !Object.keys(changes).some((key) => key.startsWith(PacenoteStore.PREFIX))) return;
-  clearTimeout(backupTimer);
-  backupTimer = setTimeout(() => backup().catch(() => {}), 3000);
+  scheduleBackup(3000);
 });
+
+async function recordBackupError(error) {
+  const stored = await chrome.storage.local.get(KEYS.backup).catch(() => ({}));
+  const previous = stored[KEYS.backup] || {};
+  await chrome.storage.local.set({
+    [KEYS.backup]: {
+      ...previous,
+      failedAt: Date.now(),
+      error: String(error?.message || error || "unknown error")
+    }
+  }).catch(() => {});
+}
 
 function base64(text) {
   const bytes = new TextEncoder().encode(text);
@@ -80,6 +98,15 @@ function base64(text) {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
   return btoa(binary);
+}
+
+function withoutScreenshots(sessions) {
+  return sessions.map((session) => ({
+    ...session,
+    forms: Object.fromEntries(
+      Object.entries(session.forms || {}).map(([key, form]) => [key, { ...form, screenshot: "" }])
+    )
+  }));
 }
 
 function finished(id) {
@@ -104,25 +131,56 @@ async function backup() {
   const sessions = await PacenoteStore.listSessions();
   // An empty history never overwrites a good backup.
   if (!sessions.length) return;
-  const day = new Date().toISOString().slice(0, 10);
-  const text = JSON.stringify({ app: "pacenote", version: 1, backedUpAt: new Date().toISOString(), sessions });
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  const payload = (list) => JSON.stringify({ app: "pacenote", version: 1, backedUpAt: now.toISOString(), sessions: list });
+
+  let url = `data:application/json;base64,${base64(payload(sessions))}`;
+  let screenshotsLeftOut = false;
+  if (url.length > MAX_DATA_URL) {
+    url = `data:application/json;base64,${base64(payload(withoutScreenshots(sessions)))}`;
+    screenshotsLeftOut = true;
+  }
+  if (url.length > MAX_DATA_URL) {
+    throw new Error("history too large for an automatic backup file");
+  }
+
+  // One file per day, but a smaller history (runs deleted) never replaces a
+  // larger file of the same day: it gets its own time-stamped file instead.
+  const stored = await chrome.storage.local.get(KEYS.backup);
+  const previous = stored[KEYS.backup] || {};
+  const dayFile = `Pacenote backups/pacenote-history-${day}.json`;
+  const shrinks = previous.day === day &&
+    (sessions.length < (previous.dayRuns || 0) || url.length < (previous.daySize || 0) * 0.9);
+  const file = shrinks
+    ? `Pacenote backups/pacenote-history-${day}-${now.toTimeString().slice(0, 8).replace(/:/g, "")}.json`
+    : dayFile;
+
   // Hide the download bubble for this one file; it is switched back on below
   // and again whenever the worker starts.
   await chrome.downloads.setUiOptions({ enabled: false }).catch(() => {});
   try {
     const id = await chrome.downloads.download({
-      url: `data:application/json;base64,${base64(text)}`,
-      filename: `Pacenote backups/pacenote-history-${day}.json`,
-      conflictAction: "overwrite",
+      url,
+      filename: file,
+      conflictAction: shrinks ? "uniquify" : "overwrite",
       saveAs: false
     });
     const state = await finished(id);
-    if (state === "complete") {
-      await chrome.downloads.erase({ id });
-      await chrome.storage.local.set({ [KEYS.backup]: { at: Date.now(), runs: sessions.length, file: `Pacenote backups/pacenote-history-${day}.json` } });
-    } else {
-      await chrome.storage.local.set({ [KEYS.backup]: { at: Date.now(), error: `backup ${state}` } });
-    }
+    if (state !== "complete") throw new Error(`backup ${state}`);
+    await chrome.downloads.erase({ id });
+    await chrome.storage.local.set({
+      [KEYS.backup]: {
+        at: Date.now(),
+        day,
+        runs: sessions.length,
+        // What the day file holds; a smaller later backup went elsewhere.
+        dayRuns: shrinks ? previous.dayRuns : sessions.length,
+        daySize: shrinks ? previous.daySize : url.length,
+        file,
+        screenshotsLeftOut
+      }
+    });
   } finally {
     await chrome.downloads.setUiOptions({ enabled: true }).catch(() => {});
   }

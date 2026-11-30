@@ -55,7 +55,8 @@ function collectStackprintDomSnapshot() {
   const markerSelectors = [
     ["[class*='hs_cos_wrapper']", "hs_cos_wrapper"],
     ["[data-hs-content-id]", "hs-content-id"],
-    ["[class*='woocommerce']", "woocommerce"],
+    // WooCommerce's own classes, not a WordPress "tag-woocommerce" post class.
+    [".woocommerce, [class^='woocommerce-'], [class*=' woocommerce-']", "woocommerce"],
     ["[data-reactroot]", "data-reactroot"],
     ["[data-reactid]", "data-reactid"],
     ["[data-v-app]", "data-v-app"],
@@ -70,7 +71,10 @@ function collectStackprintDomSnapshot() {
     ["[id^='onetrust']", "onetrust-"],
     ["[class*='optanon']", "optanon"],
     ["[class*='cky-consent']", "cky-consent"],
-    ["[id*='cookieyes']", "cookieyes"]
+    ["[id*='cookieyes']", "cookieyes"],
+    // Plausible's own script tag, including self-hosted or proxied copies.
+    ["script[data-domain][src*='plausible']", "plausible-script"],
+    ["script[data-domain][data-api]", "plausible-script"]
   ];
 
   for (const [selector, marker] of markerSelectors) {
@@ -112,11 +116,21 @@ function collectStackprintDomSnapshot() {
     // Cookie names are optional evidence on restricted documents.
   }
 
+  // Tag IDs only from Google tag script URLs, in their real case-sensitive
+  // shapes: a file such as /css/g-grid.css is not a GA4 property.
   const tagIds = [];
-  const tagPattern = /\b(?:GTM-[A-Z0-9]+|G-[A-Z0-9]+|UA-\d+-\d+|AW-\d+)\b/gi;
+  const tagPattern = /\b(?:GTM-[A-Z0-9]{4,}|G-[A-Z0-9]{6,}|AW-\d{6,}|UA-\d+-\d+)\b/g;
+  const tagHost = /(?:^|\.)(?:googletagmanager\.com|google-analytics\.com|googleadservices\.com|doubleclick\.net)$/;
   for (const url of urls) {
+    let host = "";
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      continue;
+    }
+    if (!tagHost.test(host)) continue;
     for (const match of url.matchAll(tagPattern)) {
-      tagIds.push(match[0].toUpperCase());
+      tagIds.push(match[0]);
     }
   }
 
@@ -207,55 +221,61 @@ function collectStackprintRuntimeSnapshot() {
     }
   }
 
+  // Container IDs are the keys of google_tag_manager; the dataLayer and other
+  // strings are not read, so file names cannot pass for tag IDs.
   const tagIds = new Set();
-  const tagPattern = /\b(?:GTM-[A-Z0-9]+|G-[A-Z0-9]+|UA-\d+-\d+|AW-\d+)\b/gi;
-
-  function collectTagIds(value, depth = 0, seen = new WeakSet()) {
-    if (depth > 3 || value == null) return;
-    if (typeof value === "string") {
-      for (const match of value.matchAll(tagPattern)) {
-        tagIds.add(match[0].toUpperCase());
-      }
-      return;
-    }
-    if (typeof value !== "object" && typeof value !== "function") return;
-    if (typeof value === "object") {
-      if (seen.has(value)) return;
-      seen.add(value);
-    }
-
-    let keys;
-    try {
-      keys = Object.keys(value).slice(0, 80);
-    } catch {
-      return;
-    }
-    for (const key of keys) {
-      collectTagIds(key, depth + 1, seen);
-      try {
-        collectTagIds(value[key], depth + 1, seen);
-      } catch {
-        // Ignore accessor-backed values.
-      }
-    }
-  }
-
+  const tagPattern = /^(?:GTM-[A-Z0-9]{4,}|G-[A-Z0-9]{6,}|AW-\d{6,}|UA-\d+-\d+)$/;
   try {
-    collectTagIds(window.google_tag_manager);
+    const manager = window.google_tag_manager;
+    if (manager && typeof manager === "object") {
+      for (const key of Object.keys(manager).slice(0, 80)) {
+        if (tagPattern.test(key)) tagIds.add(key);
+      }
+    }
   } catch {
     // Runtime container details are optional.
   }
+
+  // React 17+ keeps its root on the container element under a randomised
+  // "__reactContainer$" key, and each rendered element under "__reactFiber$"
+  // (packages/react-dom-bindings/src/client/ReactDOMComponentTree.js);
+  // ReactDOM.render roots carry "_reactRootContainer". These are page
+  // expandos, so only this MAIN-world snapshot can see them.
+  const markers = [];
+  function reactKey(node) {
+    try {
+      for (const key of Object.keys(node)) {
+        if (key.startsWith("__reactContainer$") || key === "_reactRootContainer") {
+          return "react-root";
+        }
+        if (key.startsWith("__reactFiber$")) return "react-fiber";
+      }
+    } catch {
+      // A hostile node may refuse enumeration.
+    }
+    return "";
+  }
   try {
-    const dataLayer = Array.isArray(window.dataLayer)
-      ? window.dataLayer.slice(-120)
-      : [];
-    collectTagIds(dataLayer);
+    const candidates = [
+      document.body,
+      ...document.querySelectorAll("#root, #__next, #app, [data-reactroot]"),
+      ...(document.body ? [...document.body.children].slice(0, 40) : []),
+      ...[...document.querySelectorAll("body *")].slice(0, 400)
+    ];
+    for (const node of candidates) {
+      const found = node && reactKey(node);
+      if (found) {
+        markers.push(found);
+        break;
+      }
+    }
   } catch {
-    // A protected or proxied dataLayer should not stop the scan.
+    // React evidence is optional.
   }
 
   return {
     globals: [...new Set(globals)],
+    markers,
     tagIds: [...tagIds].slice(0, 40)
   };
 }

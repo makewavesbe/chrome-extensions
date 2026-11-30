@@ -1,11 +1,13 @@
 const groupsRoot = document.getElementById("signal-groups");
-const statusChip = document.querySelector(".status-chip");
+const statusChip = document.querySelector(".hero");
 const statusText = document.getElementById("status");
 const signalCount = document.getElementById("signal-count");
 const issueCount = document.getElementById("issue-count");
 const pageHost = document.getElementById("page-host");
 const copyReportButton = document.getElementById("copy-report");
 const toast = document.getElementById("toast");
+const signalStrip = document.getElementById("signal-strip");
+const MAX_STRIP_CELLS = 120;
 const scoreDetails = document.getElementById("score-details");
 const scoreSummary = document.getElementById("score-summary");
 const pageScore = document.getElementById("page-score");
@@ -35,6 +37,7 @@ let currentFilter = "all";
 let toastTimer = 0;
 let scanTimer = 0;
 let technicalRunToken = 0;
+let scanRun = 0;
 let externalRunToken = 0;
 const actionItems = new Map();
 
@@ -63,16 +66,9 @@ function showToast(message) {
   );
 }
 
-function emptyState(title, note, loading = false) {
+function emptyState(title, note) {
   const container = document.createElement("div");
-  container.className = "empty-state";
-
-  if (loading) {
-    const loader = document.createElement("span");
-    loader.className = "loader";
-    loader.setAttribute("aria-hidden", "true");
-    container.appendChild(loader);
-  }
+  container.className = "card empty";
 
   const heading = document.createElement("strong");
   heading.textContent = title;
@@ -94,9 +90,14 @@ function normalizeUrl(value) {
 
 function scanRenderedPage() {
   const clean = (value) => String(value || "").replace(/\s+/g, " ").trim();
+  // An empty or missing value is missing, not the page's own URL (which is
+  // what resolving "" against the base would give).
   const absoluteUrl = (value) => {
+    if (value === null || value === undefined || !String(value).trim()) {
+      return "";
+    }
     try {
-      return new URL(value, document.baseURI).href;
+      return new URL(String(value).trim(), document.baseURI).href;
     } catch {
       return "";
     }
@@ -120,7 +121,13 @@ function scanRenderedPage() {
       })
       .map((element) => clean(element.getAttribute("content")));
 
-  const titleElements = [...document.querySelectorAll("title")];
+  // Only the document's own title in <head> counts: an SVG <title> in the
+  // body labels a graphic, not the page.
+  const titleElements = document.head
+    ? [...document.head.children].filter(
+        (element) => element.localName === "title" && !element.closest("svg")
+      )
+    : [];
   const descriptions = metaByName("description");
   const canonicalElements = [...document.querySelectorAll("link")].filter(
     (element) => relTokens(element).includes("canonical")
@@ -411,43 +418,62 @@ function externalCandidates(urls) {
   return { urls: candidates, origins: [...origins] };
 }
 
-async function fetchProbe(
-  url,
-  { method = "HEAD", readText = false, redirect = "follow" } = {}
-) {
+// A probe never reports a redirect as a failure. In Chrome, redirect: "manual"
+// yields an opaque response (type "opaqueredirect", status 0, no headers), so
+// the status and Location of the redirect itself cannot be read. A redirect is
+// therefore detected with a manual request and then followed with a second
+// one, which tells where it ends (response.url) and how that answers.
+async function fetchProbe(url, { method = "HEAD", readText = false } = {}) {
   const controller = new AbortController();
   const timeout = window.setTimeout(
     () => controller.abort(),
     REQUEST_TIMEOUT_MS
   );
-  try {
-    const response = await fetch(url, {
+  const request = (redirect) =>
+    fetch(url, {
       method,
       cache: "no-store",
       credentials: "omit",
       redirect,
       signal: controller.signal
     });
+  const discard = (response) =>
+    response.body ? response.body.cancel().catch(() => {}) : null;
+  try {
+    let response = await request("manual");
+    const isRedirect =
+      response.type === "opaqueredirect" ||
+      (response.status >= 300 && response.status < 400);
+    if (isRedirect) {
+      await discard(response);
+      try {
+        response = await request("follow");
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+        // The chain leaves for a site this pass has no access to (a consent
+        // wall, a sign-in page): Chrome blocks reading it. That is still a
+        // redirect, not a failed request.
+        return {
+          url,
+          finalUrl: url,
+          status: 0,
+          statusText: "",
+          ok: false,
+          redirected: true,
+          redirectUnresolved: true,
+          xRobotsTag: "",
+          text: "",
+          error: ""
+        };
+      }
+    }
     let text = "";
     if (readText) {
       text = (await response.text()).slice(0, 200_000);
-    } else if (response.body) {
-      await response.body.cancel().catch(() => {});
+    } else {
+      await discard(response);
     }
-    const locationHeader = response.headers.get("location") || "";
-    let finalUrl = response.url || url;
-    if (
-      redirect === "manual" &&
-      response.status >= 300 &&
-      response.status < 400 &&
-      locationHeader
-    ) {
-      try {
-        finalUrl = new URL(locationHeader, url).href;
-      } catch {
-        finalUrl = locationHeader;
-      }
-    }
+    const finalUrl = response.url || url;
     return {
       url,
       finalUrl,
@@ -455,8 +481,8 @@ async function fetchProbe(
       statusText: response.statusText,
       ok: response.ok,
       redirected:
-        response.redirected ||
-        (response.status >= 300 && response.status < 400),
+        isRedirect || response.redirected || cleanComparableUrl(finalUrl) !== cleanComparableUrl(url),
+      redirectUnresolved: false,
       xRobotsTag: response.headers.get("x-robots-tag") || "",
       text,
       error: ""
@@ -469,6 +495,7 @@ async function fetchProbe(
       statusText: "",
       ok: false,
       redirected: false,
+      redirectUnresolved: false,
       xRobotsTag: "",
       text: "",
       error:
@@ -482,38 +509,16 @@ async function fetchProbe(
 }
 
 async function probeLink(url) {
-  const head = await fetchProbe(url, { redirect: "manual" });
+  const head = await fetchProbe(url);
   if (![403, 405, 501].includes(head.status)) return head;
-  return fetchProbe(url, { method: "GET", redirect: "manual" });
+  return fetchProbe(url, { method: "GET" });
 }
 
+// The page, robots.txt and the sitemap are followed to where they end; fetch
+// follows same-site hops itself and fetchProbe reports a hop to another site
+// as an unresolved redirect.
 async function followProbe(url, options = {}) {
-  let current = url;
-  let hops = 0;
-  let result = await fetchProbe(current, { ...options, redirect: "manual" });
-  while (
-    hops < 5 &&
-    result.status >= 300 &&
-    result.status < 400 &&
-    result.finalUrl &&
-    result.finalUrl !== current
-  ) {
-    let nextOrigin = "";
-    try {
-      nextOrigin = new URL(result.finalUrl).origin;
-    } catch {
-      break;
-    }
-    // Only same-origin hops are covered by the temporary permission grant;
-    // following a cross-origin redirect (consent walls, SSO) would surface
-    // as a CORS failure, so report the redirect itself instead.
-    if (nextOrigin !== new URL(current).origin) break;
-    current = result.finalUrl;
-    hops += 1;
-    result = await fetchProbe(current, { ...options, redirect: "manual" });
-  }
-  if (!hops) return result;
-  return { ...result, url, redirected: true };
+  return fetchProbe(url, options);
 }
 
 async function mapConcurrent(items, concurrency, worker) {
@@ -611,6 +616,7 @@ async function runExternalTechnicalScan(urls) {
 }
 
 function remoteResultState(result) {
+  if (result?.redirectUnresolved && !result.error) return "warning";
   if (!result || result.error || !result.status) return "error";
   if (result.status >= 400) return "error";
   if (result.redirected || result.status >= 300) return "warning";
@@ -618,6 +624,9 @@ function remoteResultState(result) {
 }
 
 function remoteResultValue(result) {
+  if (result?.redirectUnresolved && !result.error) {
+    return "Redirects to another site · not followed";
+  }
   if (!result || result.error || !result.status) {
     return result?.error || "Request failed";
   }
@@ -625,7 +634,8 @@ function remoteResultValue(result) {
     result.statusText ? ` ${result.statusText}` : ""
   }`;
   if (!result.redirected || result.finalUrl === result.url) return status;
-  return `${status} · redirects to ${result.finalUrl}`;
+  // The status is the one the redirect ends on.
+  return `Redirects to ${result.finalUrl} · ${status}`;
 }
 
 function scoreBand(value) {
@@ -674,7 +684,7 @@ function calculateScore(result, technical = null) {
   const canonicalRatio =
     result.canonical.values.length === 1 && result.canonical.values[0]
       ? 1
-      : result.canonical.values.length === 0
+      : !result.canonical.values.some(Boolean)
         ? 0.55
         : 0;
   const robotsRatio = result.robots.noindex
@@ -902,7 +912,19 @@ function calculateScore(result, technical = null) {
   };
 }
 
+// One cell per signal read, in panel order; issues (warnings and errors) solid.
+function renderSignalStrip(items) {
+  signalStrip.replaceChildren();
+  items.slice(0, MAX_STRIP_CELLS).forEach(({ state }) => {
+    const cell = document.createElement("span");
+    cell.className = "sig-cell";
+    if (state === "error" || state === "warning") cell.dataset.issue = "";
+    signalStrip.appendChild(cell);
+  });
+}
+
 function resetScore(label = "Scanning") {
+  renderSignalStrip([]);
   scoreResult = null;
   scoreDetails.open = false;
   scoreDetails.dataset.state = "unavailable";
@@ -1063,12 +1085,13 @@ function buildSignalGroups(
       })
     );
   } else if (!canonicals[0]) {
+    // An empty or unusable href declares nothing: treated as missing.
     essentials.push(
       signal({
         label: "Canonical URL",
-        value: "Invalid URL",
-        note: "The canonical href could not be resolved.",
-        state: "error"
+        value: "Not declared (empty href)",
+        note: "The canonical link has no usable URL, so it counts as missing.",
+        state: "warning"
       })
     );
   } else {
@@ -1230,7 +1253,7 @@ function buildSignalGroups(
       international.push(
         signal({
           label: code || "Empty hreflang",
-          value: url || "Invalid URL",
+          value: url || "Missing or unusable URL",
           state: code && url ? "info" : "error",
           action: url ? { type: "copy", value: url } : null
         })
@@ -1477,7 +1500,10 @@ function buildTechnicalGroup(technical, result) {
         : "Checks robots.txt declarations or the conventional /sitemap.xml URL.",
       state: availableSitemaps.length
         ? "pass"
-        : technical.sitemaps.some((item) => item.status && item.status !== 404)
+        : technical.sitemaps.some(
+              (item) =>
+                (item.status && item.status !== 404) || item.redirectUnresolved
+            )
           ? "warning"
           : "info"
     })
@@ -1698,9 +1724,11 @@ function actionIcon(type) {
   return wrapper;
 }
 
+const DOT_STATE = { pass: "ok", warning: "warn", error: "error", info: "idle" };
+
 function signalRow(item, id) {
   const row = document.createElement(item.action ? "button" : "div");
-  row.className = "signal-row";
+  row.className = "row signal-row";
   row.dataset.state = item.state;
 
   if (item.action) {
@@ -1718,8 +1746,10 @@ function signalRow(item, id) {
     );
   }
 
+  // The state is a coloured dot plus a mark, never colour alone.
   const mark = document.createElement("span");
-  mark.className = "signal-mark";
+  mark.className = "dot signal-mark";
+  mark.dataset.state = DOT_STATE[item.state] || "idle";
   mark.textContent = stateMark(item.state);
   mark.setAttribute("aria-hidden", "true");
 
@@ -1728,32 +1758,29 @@ function signalRow(item, id) {
   srState.textContent = `${stateLabel(item.state)}: `;
 
   const copy = document.createElement("span");
-  copy.className = "signal-copy";
+  copy.className = "row-main";
 
-  const topLine = document.createElement("span");
-  topLine.className = "signal-topline";
   const label = document.createElement("span");
-  label.className = "signal-label";
+  label.className = "row-title";
   label.textContent = item.label;
-  topLine.appendChild(label);
 
   const value = document.createElement("span");
   value.className = "signal-value";
   value.textContent = item.value;
-  copy.append(topLine, value);
+  copy.append(label, value);
 
   if (item.note) {
     const note = document.createElement("span");
-    note.className = "signal-note";
+    note.className = "row-sub";
     note.textContent = item.note;
     copy.appendChild(note);
   }
 
   const tail = document.createElement("span");
-  tail.className = "signal-tail";
+  tail.className = "row-end signal-tail";
   if (item.badge) {
     const badge = document.createElement("span");
-    badge.className = "signal-badge";
+    badge.className = "chip";
     badge.textContent = item.badge;
     tail.appendChild(badge);
   }
@@ -1784,30 +1811,25 @@ function render() {
     if (group.key === "technical" || group.key === "external") {
       section.tabIndex = -1;
     }
-    section.style.setProperty(
-      "--delay",
-      `${Math.min(renderedGroups, 5) * 45}ms`
-    );
 
-    const heading = document.createElement("div");
-    heading.className = "group-heading";
     const title = document.createElement("h3");
+    title.className = "label";
     title.id = `group-${group.key}-heading`;
     title.textContent = group.label;
     const count = document.createElement("span");
     count.className = "group-count";
-    count.textContent = String(items.length);
-    heading.append(title, count);
+    count.textContent = ` · ${items.length}`;
+    title.appendChild(count);
 
     const list = document.createElement("div");
-    list.className = "signal-list";
+    list.className = "card signal-list";
     items.forEach((item, itemIndex) => {
       const id = `${group.key}-${groupIndex}-${itemIndex}`;
       if (item.action) actionItems.set(id, item);
       list.appendChild(signalRow(item, id));
     });
 
-    section.append(heading, list);
+    section.append(title, list);
     groupsRoot.appendChild(section);
     renderedGroups += 1;
   });
@@ -1829,6 +1851,7 @@ function updateSummary() {
   );
   signalCount.textContent = String(items.length);
   issueCount.textContent = String(issues.length);
+  renderSignalStrip(items);
   updateScore(calculateScore(scanResult, technicalResult));
   setStatus(
     issues.length ? "issue" : "ok",
@@ -1872,6 +1895,15 @@ function reportText() {
     });
     lines.push("");
   });
+  // The panel lists the first 8 alternates; the report carries all of them.
+  const alternates = scanResult?.hreflang?.entries || [];
+  if (alternates.length > 8) {
+    lines.push(`All ${alternates.length} hreflang declarations`);
+    alternates.forEach(({ code, url }) => {
+      lines.push(`${code || "(empty hreflang)"}: ${url || "(missing URL)"}`);
+    });
+    lines.push("");
+  }
   lines.push(
     technicalResult
       ? "Technical pass: anonymous remote requests with temporary exact-origin access."
@@ -2013,8 +2045,7 @@ function resetAuditUi() {
   externalVerdict.textContent = "Ready";
   externalStatus.textContent = "Outbound links only";
   externalSummaryButton.disabled = true;
-  runTechnicalButton.setAttribute("aria-label", "Run technical pass");
-  runTechnicalButton.title = "Run technical pass";
+  runTechnicalButton.textContent = "Run technical pass";
   runExternalButton.setAttribute("aria-label", "Run external link pass");
   runExternalButton.title = "Run external link pass";
   runTechnicalButton.disabled = true;
@@ -2082,11 +2113,7 @@ async function runTechnicalPass() {
     );
     updateSummary();
     render();
-    runTechnicalButton.setAttribute(
-      "aria-label",
-      "Run technical pass again"
-    );
-    runTechnicalButton.title = "Run technical pass again";
+    runTechnicalButton.textContent = "Run technical pass again";
     completedMessage = `${
       technicalResult.internal.checked
     } internal link${
@@ -2195,6 +2222,9 @@ async function runExternalPass() {
 }
 
 async function scan() {
+  // Scans can overlap (a refresh during a tab switch). Only the newest may
+  // write to the panel; an older, slower one for the previous tab is dropped.
+  const run = ++scanRun;
   window.clearTimeout(scanTimer);
   resetAuditUi();
   setStatus("scanning", "Scanning");
@@ -2205,12 +2235,17 @@ async function scan() {
   groupsRoot.replaceChildren(
     emptyState(
       "Reading this page",
-      "Checking its rendered search signals…",
-      true
+      "Checking its rendered search signals…"
     )
   );
 
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  let tab;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    tab = null;
+  }
+  if (run !== scanRun) return;
   activeTabId = tab?.id;
   pageHost.textContent = hostFromUrl(tab?.url || "");
 
@@ -2244,6 +2279,7 @@ async function scan() {
       target: { tabId: tab.id },
       func: scanRenderedPage
     });
+    if (run !== scanRun) return;
     scanResult = result;
     signalGroups = buildSignalGroups(result, null, null);
     pageHost.textContent = result.document.host || hostFromUrl(result.document.url);
@@ -2253,6 +2289,7 @@ async function scan() {
     updateSummary();
     render();
   } catch {
+    if (run !== scanRun) return;
     scanResult = null;
     signalGroups = [];
     resetScore("Scan failed");
@@ -2344,12 +2381,25 @@ groupsRoot.addEventListener("click", (event) => {
   }
 });
 
+// The background worker reports every tab that switches in or finishes
+// loading, in every window. Only the tab this panel shows may trigger a
+// rescan; a background tab finishing its load must not wipe finished
+// Technical or External results.
+async function onPageChanged(tabId) {
+  let tab;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    return;
+  }
+  if (tab && tab.id === tabId) scheduleScan();
+}
+
 chrome.runtime.onMessage.addListener((message) => {
-  if (
-    message?.type === "page-signals-refresh" ||
-    message?.type === "page-signals-page-changed"
-  ) {
+  if (message?.type === "page-signals-refresh") {
     scheduleScan();
+  } else if (message?.type === "page-signals-page-changed") {
+    onPageChanged(message.tabId);
   }
 });
 

@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Rediradar — Redirect Inspector",
-  "version": "0.2.3",
+  "name": "Rediradar \u2014 Redirect Inspector",
+  "version": "0.3.0",
   "minimum_chrome_version": "142",
   "description": "Shows the complete redirect path for the current page with status codes, timing, and errors.",
   "permissions": [
     "activeTab",
-    "contextMenus",
     "storage",
     "webRequest",
     "sidePanel"
@@ -24,7 +23,8 @@
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
-    }
+    },
+    "default_popup": "popup.html?surface=popup"
   },
   "side_panel": {
     "default_path": "popup.html?surface=panel"

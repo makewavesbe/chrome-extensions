@@ -131,7 +131,20 @@ select {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: var(--m);
+  padding: var(--m) var(--m) 0;
+}
+
+/* The last strip of the scroller stays opaque, so rows passing under the
+   glass bar do not reappear in the margin below it. */
+.shell::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex: none;
+  height: var(--m);
+  margin: -8px calc(-1 * var(--m)) 0;
+  background: var(--bg);
 }
 
 /* ---------- Hero: the result, on the extension's own colour ---------- */
@@ -202,6 +215,45 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
   opacity: 0.88;
+}
+
+.hero-pin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -3px -5px -3px 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.88;
+}
+
+.hero-pin:hover {
+  background: var(--hero-soft);
+  opacity: 1;
+}
+
+.hero-pin:focus-visible {
+  outline-color: currentColor;
+}
+
+.hero-pin svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html[data-surface="panel"] .hero-pin {
+  display: none;
 }
 
 .hero-line {
@@ -380,7 +432,7 @@ select {
 
 .bar {
   position: sticky;
-  bottom: 0;
+  bottom: var(--m);
   z-index: 2;
   flex: none;
   margin-top: auto;

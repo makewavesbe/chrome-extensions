@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "142",
-  "name": "Swatchbird — Page Color Picker",
-  "version": "0.2.3",
+  "name": "Swatchbird \u2014 Page Color Picker",
+  "version": "0.3.0",
   "description": "Picks colors from anywhere on screen, checks contrast, matches CSS variables, and keeps a local palette history.",
   "permissions": [
     "activeTab",
-    "contextMenus",
     "scripting",
     "storage",
     "sidePanel"
@@ -21,7 +20,8 @@
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
-    }
+    },
+    "default_popup": "popup.html?surface=popup"
   },
   "side_panel": {
     "default_path": "popup.html?surface=panel"

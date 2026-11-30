@@ -2,31 +2,30 @@
 
 Take a full-page screenshot that never leaves your computer.
 
-Version 0.2.3 · [Download tallframe.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/tallframe.zip) · [How to install](../../README.md#install)
+Version 0.3.0 · [Download tallframe.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/tallframe.zip) · [How to install](../../README.md#install)
 
-<img src="../../screenshots/tallframe.png" width="380" alt="Tallframe inspecting makewaves.be">
+<img src="../../screenshots/tallframe.png" width="300" alt="Tallframe inspecting makewaves.be, light"> <img src="../../screenshots/tallframe-dark.png" width="300" alt="Tallframe inspecting makewaves.be, dark">
 
 ## How to use it
 
 1. Click the icon on the page you want to capture. The popup shows the page size and how many frames it needs.
 2. Press **Capture full page** and leave the tab alone while it scrolls.
-3. Check the preview and save the PNG through Chrome's download window.
+3. Check the preview and press **Download PNG**. The segments in the top card fill as each frame is captured.
 
-Tallframe opens in a popup. To get the side panel instead, right-click its toolbar icon and switch **Use side panel by default**.
+The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 
 It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store): Chrome blocks extensions there.
 
 ## How it works
 
 - Tallframe scrolls the page one screen at a time, takes a picture of each screen, and stitches the pictures into one PNG inside the extension.
-- Sticky headers and other fixed elements are kept in the first frame and hidden in the rest, so they do not repeat down the image. Your scroll position is put back when the capture ends or fails.
+- Sticky headers and other fixed elements are kept in the first frame and hidden in the rest, so they do not repeat down the image. Your scroll position and the hidden elements are put back when the capture ends, fails, or Tallframe is closed halfway. Pages that scroll inside a box instead of the window cannot be captured, and Tallframe says so.
 - Very large pages are refused before the image gets too big for the browser; zoom out or capture in sections instead.
 - Nothing is uploaded.
 
 ## Permissions
 
 - `activeTab`: access to the current tab, only after you click the icon
-- `contextMenus`: the right-click option **Use side panel by default**
 - `downloads`: save files to your Downloads folder
 - `scripting`: run its reader script in that tab
 - `sidePanel`: show its panel beside the page

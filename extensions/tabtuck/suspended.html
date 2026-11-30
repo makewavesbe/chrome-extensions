@@ -5,68 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Sleeping tab</title>
     <link rel="icon" id="favicon" href="icons/sleeping-32.png" />
+    <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="suspended.css" />
   </head>
   <body>
-    <div class="sky" aria-hidden="true">
-      <span class="aurora aurora-one"></span>
-      <span class="aurora aurora-two"></span>
-      <span class="aurora aurora-three"></span>
-      <span class="light-line"></span>
-      <span class="noise"></span>
-    </div>
-
     <main class="stage">
-      <section class="t-modal glass-card" aria-labelledby="site-title">
-        <div class="state-chip">
-          <span class="state-dot" aria-hidden="true"></span>
-          Tab asleep
-        </div>
-
+      <section class="t-modal card wake-card" aria-labelledby="site-title">
         <div class="favicon-shell">
-          <span class="favicon-light" aria-hidden="true"></span>
           <img id="site-favicon" class="site-favicon" alt="" />
           <span class="sleep-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24">
-              <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" />
+              <path d="M19 14.5A8 8 0 0 1 9.5 5 8 8 0 1 0 19 14.5z" />
             </svg>
           </span>
         </div>
 
-        <div class="copy">
-          <p class="eyebrow">Saved for later</p>
-          <h1 id="site-title">This tab is asleep</h1>
-          <p id="site-host" class="site-host"></p>
-          <p class="explanation">
-            The original page is unloaded, so its scripts, video, and trackers
-            cannot keep working in the background.
-          </p>
-        </div>
+        <h1 id="site-title">This tab is asleep</h1>
+        <p id="site-host" class="site-host"></p>
+        <p class="explanation">
+          The original page is unloaded, so its scripts, video, and trackers
+          cannot keep working in the background.
+        </p>
 
         <div class="actions">
           <button id="wake" class="wake-button" type="button">
-            <span class="button-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M8 7h9v9M17 7 7 17" />
-              </svg>
-            </span>
-            <span>
-              <b id="wake-label">Wake this tab</b>
-              <small>Reload the original page</small>
-            </span>
+            <span id="wake-label">Wake this tab</span>
           </button>
           <button id="wake-keep" class="keep-button" type="button">
             Wake and keep this site awake
           </button>
         </div>
 
-        <div class="footer-note">
-          <span>Title and favicon preserved</span>
-          <span aria-hidden="true">·</span>
-          <span>Nothing sent anywhere</span>
-        </div>
-
         <p class="error" id="error" role="status" aria-live="polite"></p>
+
+        <p class="footer-note">Title and favicon preserved · Nothing sent anywhere</p>
       </section>
     </main>
 

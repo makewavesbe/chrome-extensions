@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Page Signals — SEO Page Inspector",
-  "version": "0.3.2",
+  "name": "Page Signals \u2014 SEO Page Inspector",
+  "version": "0.4.0",
   "minimum_chrome_version": "142",
   "description": "Checks rendered metadata, indexability, social previews, hreflang, images, and links without sending page data anywhere.",
   "permissions": [
     "activeTab",
-    "contextMenus",
     "scripting",
     "sidePanel",
     "storage"
@@ -25,7 +24,8 @@
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
-    }
+    },
+    "default_popup": "popup.html?surface=popup"
   },
   "side_panel": {
     "default_path": "popup.html?surface=panel"

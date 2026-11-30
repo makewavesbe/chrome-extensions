@@ -16,12 +16,18 @@
     return (Array.isArray(t) ? t : [t]).map(String);
   }
 
+  // Own keys only: @type comes from the page, and "constructor" or "toString"
+  // must not resolve to Object.prototype members.
+  function ruleFor(name) {
+    return Object.hasOwn(RULES, name) ? RULES[name] : null;
+  }
+
   function resolveRule(types) {
     for (const t of types) {
-      if (RULES[t]) return { name: t, rule: RULES[t] };
-      if (t in ALIASES) {
+      if (ruleFor(t)) return { name: t, rule: ruleFor(t) };
+      if (Object.hasOwn(ALIASES, t)) {
         const target = ALIASES[t];
-        if (target && RULES[target]) return { name: target, rule: RULES[target] };
+        if (target && ruleFor(target)) return { name: target, rule: ruleFor(target) };
       }
     }
     return null;
@@ -31,20 +37,51 @@
     return Array.isArray(v) ? v : [v];
   }
 
+  // A reference such as {"@id": "#org"} points at an entity described
+  // elsewhere; it carries no properties of its own to check.
+  function isReference(obj) {
+    const keys = Object.keys(obj);
+    return keys.length === 1 && keys[0] === "@id";
+  }
+
+  // The rule for one nested value. A sub-rule written for one type (offers →
+  // Offer) does not fit a child that declares another type (AggregateOffer):
+  // such a child is checked against its own type's rule, or not at all when
+  // that type has no rule.
+  function nestedRuleFor(obj, subRule) {
+    const types = typesOf(obj);
+    if (!subRule.type || !types.length) return subRule;
+    const resolved = resolveRule(types);
+    const expected = resolveRule([subRule.type]);
+    if (types.includes(subRule.type) || (resolved && expected && resolved.name === expected.name)) {
+      return subRule;
+    }
+    return resolved ? resolved.rule : null;
+  }
+
   // Validate a nested value (object or array of objects) against a sub-rule.
   function checkNested(prop, value, subRule, issues) {
     asArray(value).forEach((obj, i) => {
-      if (obj === null || typeof obj !== "object") return;
+      if (obj === null || typeof obj !== "object" || Array.isArray(obj)) return;
+      if (isReference(obj)) return;
+      const rule = nestedRuleFor(obj, subRule);
+      if (!rule) return;
       const where = Array.isArray(value) ? `${prop}[${i}]` : prop;
-      (subRule.required || []).forEach((p) => {
+      (rule.required || []).forEach((p) => {
         if (!present(obj[p])) {
           issues.push({ level: "err", prop: `${where}.${p}`, msg: `missing required property` });
+        }
+      });
+      (rule.oneOf || []).forEach((group) => {
+        if (!group.some((p) => present(obj[p]))) {
+          issues.push({ level: "err", prop: `${where}.${group.join(" / ")}`, msg: "at least one is required" });
         }
       });
     });
   }
 
-  function validate(item, isTop) {
+  // format: "JSON-LD" or "Microdata". Microdata has no @context to check.
+  function validate(item, isTop, format) {
     // Valid JSON can still be null, a string or a number (e.g. a null inside
     // @graph); report it instead of throwing and blanking the whole panel.
     if (item === null || typeof item !== "object" || Array.isArray(item)) {
@@ -62,7 +99,7 @@
     if (types.length === 0) {
       issues.push({ level: "err", prop: "@type", msg: "no @type declared" });
     }
-    if (isTop && !present(item["@context"])) {
+    if (isTop && format !== "Microdata" && !present(item["@context"])) {
       issues.push({ level: "suggest", prop: "@context", msg: "missing @context (expected schema.org)" });
     }
 
@@ -85,7 +122,7 @@
         }
       });
       if (r.nested) {
-        for (const prop in r.nested) {
+        for (const prop of Object.keys(r.nested)) {
           if (present(item[prop])) checkNested(prop, item[prop], r.nested[prop], issues);
         }
       }

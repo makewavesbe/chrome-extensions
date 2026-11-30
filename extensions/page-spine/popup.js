@@ -1,16 +1,20 @@
 const list = document.getElementById("heading-list");
 const globalIssues = document.getElementById("global-issues");
-const statusChip = document.querySelector(".status-chip");
+const statusChip = document.querySelector(".hero");
 const statusText = document.getElementById("status");
 const headingCount = document.getElementById("heading-count");
-const issueCount = document.getElementById("issue-count");
+const headingWord = document.getElementById("heading-word");
+const rhythm = document.getElementById("rhythm");
 const pageHost = document.getElementById("page-host");
 const toast = document.getElementById("toast");
+
+const MAX_RHYTHM_BARS = 60;
 
 let activeTabId = null;
 let scanResult = null;
 let currentFilter = "all";
 let toastTimer = null;
+let scanRun = 0;
 
 function setStatus(state, label) {
   statusChip.dataset.state = state;
@@ -25,6 +29,29 @@ function hostFromUrl(url) {
   }
 }
 
+function setCount(count) {
+  headingCount.textContent = count === null ? "—" : String(count);
+  headingWord.textContent = count === 1 ? "heading" : "headings";
+}
+
+// One bar per heading in document order: height by level, solid on an issue.
+function renderRhythm(headings) {
+  rhythm.replaceChildren();
+  headings.slice(0, MAX_RHYTHM_BARS).forEach((heading) => {
+    const bar = document.createElement("span");
+    bar.className = "rhythm-bar";
+    bar.dataset.level = String(heading.level);
+    if (heading.issues.length) bar.dataset.issue = "";
+    rhythm.appendChild(bar);
+  });
+  if (headings.length > MAX_RHYTHM_BARS) {
+    const more = document.createElement("span");
+    more.className = "rhythm-more";
+    more.textContent = `+${headings.length - MAX_RHYTHM_BARS}`;
+    rhythm.appendChild(more);
+  }
+}
+
 function showToast(message) {
   toast.textContent = message;
   toast.classList.remove("is-open");
@@ -36,7 +63,7 @@ function showToast(message) {
 
 function emptyState(title, note) {
   const item = document.createElement("li");
-  item.className = "empty-state";
+  item.className = "empty";
   const heading = document.createElement("strong");
   heading.textContent = title;
   const copy = document.createElement("span");
@@ -45,58 +72,52 @@ function emptyState(title, note) {
   return item;
 }
 
-function headingRow(heading, visibleIndex) {
+function headingRow(heading) {
   const item = document.createElement("li");
-  item.className = `heading-row${heading.hidden ? " is-hidden" : ""}`;
-  item.style.setProperty(
-    "--indent",
-    `${Math.min(heading.level - 1, 5) * 9}px`
-  );
-  item.style.setProperty("--delay", `${Math.min(visibleIndex, 8) * 35}ms`);
+  item.className = [
+    heading.hidden ? "is-hidden" : "",
+    heading.text ? "" : "is-empty"
+  ].filter(Boolean).join(" ");
 
   const button = document.createElement("button");
-  button.className = "heading-button";
+  button.className = "heading-button row";
   button.type = "button";
   button.dataset.headingIndex = String(heading.index);
-  button.setAttribute(
-    "aria-label",
-    `H${heading.level}: ${heading.text || "Empty heading"}`
+  button.style.setProperty(
+    "--indent",
+    `${Math.min(heading.level - 1, 5) * 10}px`
   );
+  const label = [`H${heading.level}: ${heading.text || "Empty heading"}`];
+  if (heading.hidden) label.push("Hidden");
+  if (heading.issues.length) label.push(heading.issues.join(", "));
+  button.setAttribute("aria-label", label.join(". "));
 
   const level = document.createElement("span");
-  level.className = "heading-level";
+  level.className = "chip";
+  if (heading.issues.length) level.dataset.state = "error";
   level.textContent = `H${heading.level}`;
 
   const copy = document.createElement("span");
-  copy.className = "heading-copy";
+  copy.className = "row-main";
   const text = document.createElement("span");
-  text.className = "heading-text";
+  text.className = "row-title";
   text.textContent = heading.text || "Empty heading";
   copy.appendChild(text);
 
   if (heading.issues.length) {
     const meta = document.createElement("span");
-    meta.className = "heading-meta";
+    meta.className = "row-sub heading-issue";
     meta.textContent = heading.issues.join(" · ");
     copy.appendChild(meta);
   }
 
-  let trailing;
-  if (heading.issues.length) {
-    trailing = document.createElement("span");
-    trailing.className = "issue-mark";
-    trailing.setAttribute("aria-hidden", "true");
-    trailing.textContent = "!";
-  } else if (heading.hidden) {
-    trailing = document.createElement("span");
-    trailing.className = "hidden-label";
-    trailing.textContent = "Hidden";
-  } else {
-    trailing = document.createElement("span");
-    trailing.setAttribute("aria-hidden", "true");
+  button.append(level, copy);
+  if (heading.hidden) {
+    const hidden = document.createElement("span");
+    hidden.className = "row-end";
+    hidden.textContent = "Hidden";
+    button.appendChild(hidden);
   }
-
-  button.append(level, copy, trailing);
   item.appendChild(button);
   return item;
 }
@@ -107,10 +128,21 @@ function render() {
   globalIssues.replaceChildren();
 
   scanResult.globalIssues.forEach((message) => {
-    const chip = document.createElement("span");
-    chip.className = "issue-chip";
-    chip.textContent = message;
-    globalIssues.appendChild(chip);
+    const row = document.createElement("div");
+    row.className = "row global-issue";
+    row.setAttribute("role", "listitem");
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.dataset.state = "error";
+    dot.setAttribute("aria-hidden", "true");
+    const copy = document.createElement("span");
+    copy.className = "row-main";
+    const title = document.createElement("span");
+    title.className = "row-title";
+    title.textContent = message;
+    copy.appendChild(title);
+    row.append(dot, copy);
+    globalIssues.appendChild(row);
   });
   globalIssues.hidden = scanResult.globalIssues.length === 0;
 
@@ -124,19 +156,46 @@ function render() {
         currentFilter === "issues" ? "No row-level issues" : "No headings found",
         currentFilter === "issues"
           ? "This outline has no row-level problems."
-          : "This page does not contain H1–H6 elements."
+          : "No H1–H6 elements in this page's own document. Headings inside frames or shadow DOM are not read."
       )
     );
     return;
   }
 
-  filtered.forEach((heading, index) => {
-    list.appendChild(headingRow(heading, index));
+  filtered.forEach((heading) => {
+    list.appendChild(headingRow(heading));
   });
 }
 
 function scanPageHeadings() {
   const selector = "h1, h2, h3, h4, h5, h6";
+  // The source text, not innerText: CSS such as text-transform must not change
+  // it, and an image inside a heading counts through its alt text. Parts
+  // hidden from assistive tech (aria-hidden, hidden) are left out, as in the
+  // heading's accessible name; a styled duplicate of the text is often one.
+  const textOf = (element) => {
+    let text = "";
+    const walk = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        text += node.data;
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(node.tagName)) return;
+        if (node !== element && (node.hidden || node.getAttribute("aria-hidden") === "true")) return;
+        if (node.tagName === "IMG" || (node.tagName === "INPUT" && node.type === "image")) {
+          text += ` ${node.getAttribute("alt") || ""} `;
+          return;
+        }
+        node.childNodes.forEach(walk);
+      }
+    };
+    walk(element);
+    text = text.replace(/\s+/g, " ").trim();
+    if (text) return text;
+    const labelled = [element, ...element.querySelectorAll("[aria-label]")]
+      .map((node) => (node.getAttribute("aria-label") || "").trim())
+      .find(Boolean);
+    return (labelled || "").replace(/\s+/g, " ");
+  };
   return [...document.querySelectorAll(selector)].map((element, index) => {
     const style = getComputedStyle(element);
     const hidden =
@@ -148,23 +207,39 @@ function scanPageHeadings() {
     return {
       index,
       level: Number(element.tagName.slice(1)),
-      text: (element.innerText || element.textContent || "")
-        .replace(/\s+/g, " ")
-        .trim(),
+      text: textOf(element),
       hidden
     };
   });
 }
 
-async function scan() {
-  setStatus("scanning", "Scanning");
-  headingCount.textContent = "—";
-  issueCount.textContent = "—";
+function clearOutline(title, note) {
+  scanResult = null;
+  setCount(null);
+  renderRhythm([]);
+  globalIssues.replaceChildren();
   globalIssues.hidden = true;
+  list.replaceChildren(emptyState(title, note));
+}
 
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  activeTabId = tab && tab.id;
+async function scan() {
+  // A tab switch or a finished load can start a scan while one is running;
+  // only the newest may write to the panel.
+  const run = ++scanRun;
+  setStatus("scanning", "Scanning");
+
+  let tab;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    tab = null;
+  }
+  if (run !== scanRun) return;
+  const tabChanged = (tab && tab.id) !== activeTabId;
+  activeTabId = tab ? tab.id : null;
   pageHost.textContent = hostFromUrl((tab && tab.url) || "");
+  // Rows from another tab must not stay clickable while this one is read.
+  if (tabChanged) clearOutline("Reading this page", "Building its heading outline…");
 
   const restricted =
     !tab ||
@@ -172,22 +247,11 @@ async function scan() {
     /^https:\/\/chromewebstore\.google\.com\//.test(tab.url || "");
 
   if (restricted) {
-    scanResult = {
-      headings: [],
-      globalIssues: [],
-      issueCount: 0,
-      totalCount: 0,
-      visibleCount: 0
-    };
-    headingCount.textContent = "0";
-    issueCount.textContent = "0";
-    setStatus("empty", "Unavailable");
-    list.replaceChildren(
-      emptyState(
-        "Can't inspect this page",
-        "Chrome protects browser pages and the Chrome Web Store."
-      )
+    clearOutline(
+      "Can't inspect this page",
+      "Chrome protects browser pages and the Chrome Web Store."
     );
+    setStatus("empty", "Unavailable");
     return;
   }
 
@@ -196,34 +260,32 @@ async function scan() {
       target: { tabId: tab.id },
       func: scanPageHeadings
     });
+    if (run !== scanRun) return;
     scanResult = PageSpineAnalyzer.analyzeHeadings(headings || []);
-    headingCount.textContent = String(scanResult.totalCount);
-    issueCount.textContent = String(scanResult.issueCount);
+    setCount(scanResult.totalCount);
+    renderRhythm(scanResult.headings);
     setStatus(
-      scanResult.issueCount ? "issue" : scanResult.totalCount ? "ok" : "empty",
+      scanResult.issueCount ? "issue" : "ok",
       scanResult.issueCount
         ? `${scanResult.issueCount} issue${scanResult.issueCount === 1 ? "" : "s"}`
-        : scanResult.totalCount
-          ? "All clear"
-          : "No headings"
+        : "No issues"
     );
     render();
   } catch (error) {
-    scanResult = null;
-    headingCount.textContent = "0";
-    issueCount.textContent = "0";
+    if (run !== scanRun) return;
     // No URL means Chrome has not given this tab to Page Spine: activeTab
-    // covers only the tab the toolbar icon was clicked on.
+    // covers only the tab the toolbar icon was clicked on, and a navigation to
+    // another site takes it away again.
     const needsAccess = !tab.url;
+    if (needsAccess) {
+      clearOutline(
+        "Click Page Spine to inspect this tab",
+        "Chrome shares a tab with the extension only after you click its toolbar icon on that tab."
+      );
+    } else {
+      clearOutline("Page scan failed", "Reload the page and try again.");
+    }
     setStatus("issue", needsAccess ? "Needs access" : "Scan failed");
-    list.replaceChildren(
-      needsAccess
-        ? emptyState(
-            "Click Page Spine to inspect this tab",
-            "Chrome shares a tab with the extension only after you click its toolbar icon on that tab."
-          )
-        : emptyState("Page scan failed", "Reload the page and try again.")
-    );
   }
 }
 
@@ -303,6 +365,22 @@ list.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-heading-index]");
   if (!button) return;
   revealHeading(Number(button.dataset.headingIndex));
+});
+
+// The side panel stays open across tab switches and navigations: follow the
+// tab in view so the outline, and every row's click, belong to that tab.
+let panelWindowId = null;
+chrome.windows
+  .getCurrent()
+  .then((currentWindow) => {
+    panelWindowId = currentWindow.id;
+  })
+  .catch(() => {});
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  if (panelWindowId === null || activeInfo.windowId === panelWindowId) scan();
+});
+chrome.tabs.onUpdated.addListener((updatedTabId, changeInfo) => {
+  if (updatedTabId === activeTabId && changeInfo.status === "complete") scan();
 });
 
 scan();

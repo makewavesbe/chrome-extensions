@@ -17,8 +17,15 @@ const BROAD_HOST_PATTERNS = new Set([
   "https://*/*"
 ]);
 
+// Second-level labels under which anyone can register a site, so a wildcard
+// over them ("*://*.co.uk/*") is as broad as a wildcard over a top-level domain.
+const PUBLIC_SECOND_LEVELS = new Set([
+  "ac", "co", "com", "edu", "gov", "go", "ltd", "ne", "net", "or", "org", "plc"
+]);
+
 const HIGH_RISK_PERMISSIONS = {
   debugger: "can inspect and control every page",
+  userScripts: "can run its own scripts on pages",
   proxy: "can reroute all browser traffic",
   nativeMessaging: "can talk to programs on this computer",
   management: "can control other extensions"
@@ -38,7 +45,11 @@ const MEDIUM_RISK_PERMISSIONS = {
   desktopCapture: "can capture the screen",
   tabCapture: "can capture tab media",
   pageCapture: "can save pages as MHTML",
-  geolocation: "can read your location"
+  geolocation: "can read your location",
+  bookmarks: "can read and change bookmarks",
+  sessions: "can read recently closed tabs and tabs on your other devices",
+  topSites: "can read your most visited sites",
+  identity: "can request sign-in tokens for your Google account"
 };
 
 const INTERFERING_PERMISSIONS = new Set([
@@ -184,8 +195,19 @@ const KNOWN_EXTENSIONS = {
   nmmhkkegccagdldgiimedpiccmgmieda: "google" // Chrome Web Store Payments
 };
 
+// Broad = any host, or a wildcard over a public suffix level ("*.com",
+// "*.co.uk"), which covers sites run by anyone.
 function isBroadHostPattern(pattern) {
-  return BROAD_HOST_PATTERNS.has(pattern);
+  if (BROAD_HOST_PATTERNS.has(pattern)) return true;
+  if (typeof pattern !== "string") return false;
+  const parts = /^(\*|[a-z][a-z0-9+.-]*):\/\/([^/]*)\//.exec(pattern);
+  if (!parts) return false;
+  const host = parts[2].replace(/:\d+$/, "").toLowerCase();
+  if (host === "*") return true;
+  if (!host.startsWith("*.")) return false;
+  const labels = host.slice(2).split(".").filter(Boolean);
+  if (labels.length === 1) return true;
+  return labels.length === 2 && labels[1].length === 2 && PUBLIC_SECOND_LEVELS.has(labels[0]);
 }
 
 function hasBroadHostAccess(info) {
@@ -284,7 +306,10 @@ function assessExtension(info, selfId = "") {
       INTERFERING_PERMISSIONS.has(permission)
     ) && broad;
 
-  const category = CATEGORIES[KNOWN_EXTENSIONS[info.id]];
+  // The catalog trusts a store id only for store installs: an unpacked or
+  // sideloaded build can declare any id, including a well-known one.
+  const category =
+    info.installType === "normal" ? CATEGORIES[KNOWN_EXTENSIONS[info.id]] : null;
   const unpacked = info.installType === "development";
 
   if (category) {
@@ -304,14 +329,24 @@ function assessExtension(info, selfId = "") {
     };
   }
 
+  // Anything can be loaded unpacked, not only your own work: with broad or
+  // high-impact access it needs the same look as an unknown store extension.
   if (unpacked) {
+    if (high || interferingCapability) {
+      return {
+        group: "attention",
+        state: "warning",
+        flags,
+        summary: `Loaded unpacked, check it is yours — ${flags.join(", ")}`
+      };
+    }
     return {
-      group: high || interferingCapability ? "expected" : "quiet",
+      group: "quiet",
       state: "pass",
       flags,
       summary: flags.length
-        ? `Loaded unpacked by you — ${flags[0]}`
-        : "Loaded unpacked by you"
+        ? `Loaded unpacked — ${flags[0]}`
+        : "Loaded unpacked"
     };
   }
 

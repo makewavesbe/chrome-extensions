@@ -2,17 +2,17 @@
 
 See which platform, frameworks, analytics, consent tool, CDN, fonts and marketing pixels a page uses.
 
-Version 0.1.1 · [Download stackprint.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/stackprint.zip) · [How to install](../../README.md#install)
+Version 0.2.0 · [Download stackprint.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/stackprint.zip) · [How to install](../../README.md#install)
 
-<img src="../../screenshots/stackprint.png" width="380" alt="Stackprint inspecting makewaves.be">
+<img src="../../screenshots/stackprint.png" width="300" alt="Stackprint inspecting makewaves.be, light"> <img src="../../screenshots/stackprint-dark.png" width="300" alt="Stackprint inspecting makewaves.be, dark">
 
 ## How to use it
 
 1. Click the icon on any page. Results are grouped by category: platform, frameworks, analytics, consent, marketing, infrastructure, fonts.
 2. Open a result to see the evidence behind it: the script URL, DOM marker, global variable, tag ID or cookie name that matched.
-3. Use the filter box or the category tabs to narrow the list. The copy button copies the result.
+3. Use the filter box or the category tabs to narrow the list. The bar in the top card shows how the results divide over the categories. The copy button copies the result, and **Scan again** rereads the page.
 
-Stackprint opens in a popup. To get the side panel instead, right-click its toolbar icon and switch **Use side panel by default**.
+The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 
 It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store): Chrome blocks extensions there.
 
@@ -26,7 +26,6 @@ It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store)
 ## Permissions
 
 - `activeTab`: access to the current tab, only after you click the icon
-- `contextMenus`: the right-click option **Use side panel by default**
 - `scripting`: run its reader script in that tab
 - `sidePanel`: show its panel beside the page
 - `storage`: remember settings and results in this browser

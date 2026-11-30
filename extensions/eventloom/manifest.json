@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Eventloom — Data Layer Inspector",
-  "version": "0.1.4",
+  "name": "Eventloom \u2014 Data Layer Inspector",
+  "version": "0.2.0",
   "description": "Inspect dataLayer, GTM, GA4, ecommerce, and consent events in a private live side panel.",
   "minimum_chrome_version": "142",
   "permissions": [
     "activeTab",
-    "contextMenus",
     "scripting",
     "sidePanel",
     "storage"
@@ -15,6 +14,7 @@
     "service_worker": "background.js"
   },
   "action": {
+    "default_popup": "panel.html?surface=popup",
     "default_title": "Open Eventloom",
     "default_icon": {
       "16": "icons/icon16.png",

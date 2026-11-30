@@ -1,7 +1,15 @@
 (() => {
   const bridgeKey = Symbol.for("eventloom.liveBridge.v1");
+  const sharedKey = Symbol.for("eventloom.wrappers.v1");
   const state = window[bridgeKey] || { layers: new Map() };
   window[bridgeKey] = state;
+  // Outlives a stop: every wrapper Eventloom ever installed on this page, with
+  // what it replaced, and the entries currently being pushed through one.
+  const shared = window[sharedKey] || {
+    wrappers: new WeakMap(),
+    inFlight: new Set()
+  };
+  window[sharedKey] = shared;
 
   function serialise(value, seen = new WeakSet(), depth = 0) {
     if (value === null || value === undefined) return value ?? null;
@@ -16,7 +24,9 @@
     if (typeof Node !== "undefined" && value instanceof Node) {
       return `[${value.nodeName || "Node"}]`;
     }
-    if (value instanceof Date) return value.toISOString();
+    if (value instanceof Date) {
+      return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+    }
     if (typeof value !== "object") return String(value);
     if (seen.has(value)) return "[Circular]";
     seen.add(value);
@@ -26,7 +36,13 @@
     if (Array.isArray(value) || isArguments) {
       return Array.from(value)
         .slice(0, 200)
-        .map((item) => serialise(item, seen, depth + 1));
+        .map((item) => {
+          try {
+            return serialise(item, seen, depth + 1);
+          } catch {
+            return "[Unreadable]";
+          }
+        });
     }
 
     const output = {};
@@ -57,14 +73,56 @@
     return [...names];
   }
 
+  // Runs inside the page's own push: it must never throw into the page.
   function emit(layer, entry) {
-    const detail = JSON.stringify({
-      source: "eventloom",
-      layer,
-      entry: serialise(entry),
-      timestamp: Date.now()
+    try {
+      let serialised;
+      try {
+        serialised = serialise(entry);
+      } catch {
+        serialised = "[Unreadable]";
+      }
+      const detail = JSON.stringify({
+        source: "eventloom",
+        layer,
+        entry: serialised,
+        timestamp: Date.now()
+      });
+      document.dispatchEvent(new CustomEvent("eventloom:push", { detail }));
+    } catch {
+      // Capture loses this entry; the page's push already succeeded.
+    }
+  }
+
+  function createWrapper(name, original) {
+    return new Proxy(original, {
+      apply(target, thisArg, args) {
+        // When the page wraps our wrapper (GTM replaces push) and Eventloom
+        // wraps again on a rescan, one push passes several wrappers; only the
+        // outermost one emits. A stopped bridge leaves wrappers inert.
+        let fresh = [];
+        try {
+          fresh = Array.from(args).filter((entry) => !shared.inFlight.has(entry));
+          fresh.forEach((entry) => shared.inFlight.add(entry));
+        } catch {
+          fresh = [];
+        }
+        let result;
+        try {
+          result = Reflect.apply(target, thisArg, args);
+        } finally {
+          try {
+            fresh.forEach((entry) => shared.inFlight.delete(entry));
+          } catch {
+            // Never let bookkeeping break the page's push.
+          }
+        }
+        if (window[bridgeKey]) {
+          for (const entry of fresh) emit(name, entry);
+        }
+        return result;
+      }
     });
-    document.dispatchEvent(new CustomEvent("eventloom:push", { detail }));
   }
 
   for (const name of layerNames()) {
@@ -78,20 +136,25 @@
 
     const existing = state.layers.get(name);
     if (existing && layer.push === existing.wrapped) continue;
-    if (existing) state.layers.delete(name);
+
+    // Never wrap one of our own wrappers: adopt it so Stop can restore it.
+    const known = shared.wrappers.get(layer.push);
+    if (known) {
+      state.layers.set(name, known);
+      continue;
+    }
 
     const original = layer.push;
-    const wrapped = new Proxy(original, {
-      apply(target, thisArg, args) {
-        const result = Reflect.apply(target, thisArg, args);
-        for (const entry of args) emit(name, entry);
-        return result;
-      }
-    });
+    const hadOwn = Object.prototype.hasOwnProperty.call(layer, "push");
+    const wrapped = createWrapper(name, original);
 
     try {
       layer.push = wrapped;
-      state.layers.set(name, { layer, original, wrapped });
+      const record = { layer, original, wrapped, hadOwn };
+      shared.wrappers.set(wrapped, record);
+      // An earlier wrapper deeper in the page's chain stays there, inert for
+      // duplicates; Stop restores the one this layer exposes now.
+      state.layers.set(name, record);
     } catch {
       // Frozen page globals are readable but intentionally not patchable.
     }

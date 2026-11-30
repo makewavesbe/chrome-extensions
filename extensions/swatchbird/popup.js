@@ -1,12 +1,11 @@
 const HISTORY_KEY = "swatchbird-history";
-const statusChip = document.querySelector(".status-chip");
+const hero = document.getElementById("hero");
 const statusText = document.getElementById("status");
-const swatch = document.getElementById("swatch");
+const pageHost = document.getElementById("page-host");
 const hexInput = document.getElementById("hex");
 const whiteRatio = document.getElementById("white-ratio");
 const blackRatio = document.getElementById("black-ratio");
 const matches = document.getElementById("matches");
-const matchNote = document.getElementById("match-note");
 const historyRoot = document.getElementById("history");
 const toast = document.getElementById("toast");
 
@@ -14,10 +13,19 @@ let current = "#547AF7";
 let history = [];
 let activeTabId = null;
 let toastTimer = null;
+let matchRun = 0;
 
 function setStatus(state, label) {
-  statusChip.dataset.state = state;
+  hero.dataset.state = state;
   statusText.textContent = label;
+}
+
+function host(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "") || "Current tab";
+  } catch {
+    return "Current tab";
+  }
 }
 
 function normalizeHex(value) {
@@ -67,8 +75,9 @@ function showToast(message) {
 
 function renderHistory() {
   historyRoot.replaceChildren();
+  document.getElementById("clear-history").disabled = !history.length;
   if (!history.length) {
-    const empty = document.createElement("p");
+    const empty = document.createElement("span");
     empty.className = "history-empty";
     empty.textContent = "Picked colours will appear here.";
     historyRoot.appendChild(empty);
@@ -81,83 +90,150 @@ function renderHistory() {
     button.style.backgroundColor = hex;
     button.dataset.hex = hex;
     button.setAttribute("aria-label", `Select ${hex}`);
+    button.setAttribute("aria-pressed", String(hex === current));
     button.title = hex;
     historyRoot.appendChild(button);
   });
 }
 
-function renderMatches(variables) {
+// Updates which swatch is pressed without rebuilding the buttons, so a
+// focused swatch keeps its focus.
+function markCurrentSwatch() {
+  historyRoot.querySelectorAll("button[data-hex]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.hex === current));
+  });
+}
+
+function emptyMatch(title, note) {
+  const item = document.createElement("li");
+  item.className = "empty";
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  const span = document.createElement("span");
+  span.textContent = note;
+  item.append(strong, span);
+  return item;
+}
+
+function renderMatches(variables, note) {
   matches.replaceChildren();
   if (!variables.length) {
-    const empty = document.createElement("span");
-    empty.className = "no-match";
-    empty.textContent = "No matching root CSS variable";
-    matches.appendChild(empty);
-    matchNote.textContent = "No design token matched";
+    matches.appendChild(
+      emptyMatch(
+        "No root-level CSS variable has this colour",
+        note || "Swatchbird compares the custom properties on the page's root element."
+      )
+    );
     return;
   }
   variables.forEach(({ name, value }) => {
-    const row = document.createElement("div");
-    row.className = "match-item";
+    const row = document.createElement("li");
+    row.className = "row match";
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.style.backgroundColor = current;
+    chip.setAttribute("aria-hidden", "true");
+    const main = document.createElement("span");
+    main.className = "row-main";
     const code = document.createElement("code");
+    code.className = "row-title";
     code.textContent = name;
+    main.append(code);
     const raw = document.createElement("span");
+    raw.className = "row-end";
     raw.textContent = value;
-    row.append(code, raw);
+    raw.title = value;
+    row.append(chip, main, raw);
     matches.appendChild(row);
   });
-  matchNote.textContent = `${variables.length} matching token${variables.length === 1 ? "" : "s"}`;
+}
+
+// The tab can change while the side panel stays open, so the tab is read
+// again before every lookup instead of once at open.
+async function refreshActiveTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    activeTabId = tab && Number.isInteger(tab.id) ? tab.id : null;
+    pageHost.textContent = host((tab && tab.url) || "");
+  } catch {
+    activeTabId = null;
+  }
+}
+
+// Runs in the page. Each root custom property is resolved by the browser
+// itself: drawn on a 1×1 canvas and read back as sRGB, so oklch(), lab() and
+// color() values compare correctly. Values that are not a colour, or that
+// are not fully opaque, are skipped.
+function readRootVariables(targetHex) {
+  const rootStyle = getComputedStyle(document.documentElement);
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+
+  function asHex(value) {
+    if (!value || /var\(|currentcolor|inherit|initial|unset/i.test(value)) return null;
+    if (!CSS.supports("color", value)) return null;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = "#000";
+    context.fillStyle = value;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+    if (alpha < 255) return null;
+    return `#${[red, green, blue]
+      .map((channel) => channel.toString(16).padStart(2, "0"))
+      .join("")
+      .toUpperCase()}`;
+  }
+
+  const found = [];
+  for (let index = 0; index < rootStyle.length; index += 1) {
+    const name = rootStyle[index];
+    if (!name.startsWith("--")) continue;
+    const value = rootStyle.getPropertyValue(name).trim();
+    if (asHex(value) === targetHex) found.push({ name, value });
+    if (found.length === 8) break;
+  }
+  return found;
 }
 
 async function findVariables(hex) {
+  const run = ++matchRun;
+  await refreshActiveTab();
+  if (run !== matchRun || hex !== current) return;
   if (activeTabId === null) {
-    renderMatches([]);
+    renderMatches([], "There is no page in this tab to read.");
     return;
   }
+  let result = [];
+  let note = "";
   try {
-    const [{ result }] = await chrome.scripting.executeScript({
+    const [injection] = await chrome.scripting.executeScript({
       target: { tabId: activeTabId },
-      func: (targetHex) => {
-        const rootStyle = getComputedStyle(document.documentElement);
-        const probe = document.createElement("span");
-        probe.style.position = "fixed";
-        probe.style.pointerEvents = "none";
-        probe.style.opacity = "0";
-        (document.body || document.documentElement).appendChild(probe);
-
-        function asHex(value) {
-          probe.style.color = "";
-          probe.style.color = value;
-          if (!probe.style.color) return null;
-          const computed = getComputedStyle(probe).color;
-          const numbers = computed.match(/\d+(?:\.\d+)?/g);
-          if (!numbers || numbers.length < 3) return null;
-          return `#${numbers
-            .slice(0, 3)
-            .map((number) =>
-              Math.round(Number(number)).toString(16).padStart(2, "0")
-            )
-            .join("")
-            .toUpperCase()}`;
-        }
-
-        const found = [];
-        for (let index = 0; index < rootStyle.length; index += 1) {
-          const name = rootStyle[index];
-          if (!name.startsWith("--")) continue;
-          const value = rootStyle.getPropertyValue(name).trim();
-          if (asHex(value) === targetHex) found.push({ name, value });
-          if (found.length === 8) break;
-        }
-        probe.remove();
-        return found;
-      },
+      func: readRootVariables,
       args: [hex]
     });
-    renderMatches(result || []);
+    result = injection?.result || [];
   } catch {
-    renderMatches([]);
+    note = "Chrome does not let Swatchbird read this tab. Click the toolbar icon on the page first.";
   }
+  // Ignore an answer that arrives after a newer pick.
+  if (run !== matchRun || hex !== current) return;
+  renderMatches(result, note);
+}
+
+function paintHero() {
+  const onWhite = contrast(current, "#FFFFFF");
+  const onBlack = contrast(current, "#000000");
+  hero.style.setProperty("--ac-ink", current);
+  hero.style.setProperty("--on-ac", onBlack >= onWhite ? "#000" : "#fff");
+  whiteRatio.textContent = onWhite.toFixed(2);
+  blackRatio.textContent = onBlack.toFixed(2);
+  const best = Math.max(onWhite, onBlack);
+  setStatus(
+    best >= 4.5 ? "ok" : "issue",
+    best >= 7 ? "AAA option" : best >= 4.5 ? "AA option" : "Low contrast"
+  );
 }
 
 async function selectColor(value, save = true) {
@@ -171,27 +247,14 @@ async function selectColor(value, save = true) {
   current = normalized;
   hexInput.value = current;
   hexInput.removeAttribute("aria-invalid");
-  swatch.style.backgroundColor = current;
-  swatch.style.transform = "scale(0.92)";
-  requestAnimationFrame(() => {
-    swatch.style.transform = "scale(1)";
-  });
-
-  const onWhite = contrast(current, "#FFFFFF");
-  const onBlack = contrast(current, "#000000");
-  whiteRatio.textContent = `${onWhite.toFixed(2)}:1`;
-  blackRatio.textContent = `${onBlack.toFixed(2)}:1`;
-  document.querySelector(".light-card .sample-text").style.color = current;
-  document.querySelector(".dark-card .sample-text").style.color = current;
-  setStatus(
-    onWhite >= 4.5 || onBlack >= 4.5 ? "ok" : "issue",
-    onWhite >= 4.5 || onBlack >= 4.5 ? "AA option" : "Low contrast"
-  );
+  paintHero();
 
   if (save) {
     history = [current, ...history.filter((item) => item !== current)].slice(0, 7);
     await chrome.storage.local.set({ [HISTORY_KEY]: history });
     renderHistory();
+  } else {
+    markCurrentSwatch();
   }
   findVariables(current);
   return true;
@@ -247,13 +310,29 @@ document.getElementById("clear-history").addEventListener("click", async () => {
   showToast("Colour history cleared");
 });
 
+// Follow the tab in view while the side panel stays open.
+let panelWindowId = null;
+chrome.windows
+  .getCurrent()
+  .then((currentWindow) => {
+    panelWindowId = currentWindow.id;
+  })
+  .catch(() => {});
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  if (panelWindowId === null || activeInfo.windowId === panelWindowId) {
+    findVariables(current);
+  }
+});
+
 async function init() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  activeTabId = tab && Number.isInteger(tab.id) ? tab.id : null;
+  await refreshActiveTab();
   const stored = await chrome.storage.local.get(HISTORY_KEY);
-  history = Array.isArray(stored[HISTORY_KEY]) ? stored[HISTORY_KEY] : [];
+  history = Array.isArray(stored[HISTORY_KEY])
+    ? stored[HISTORY_KEY].filter((item) => normalizeHex(String(item)))
+    : [];
+  current = normalizeHex(history[0] || current) || current;
   renderHistory();
-  await selectColor(history[0] || current, false);
+  await selectColor(current, false);
 }
 
 init();

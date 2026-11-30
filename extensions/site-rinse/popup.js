@@ -1,19 +1,30 @@
-const statusChip = document.querySelector(".status-chip");
+const hero = document.querySelector(".hero");
 const statusText = document.getElementById("status");
 const originLabel = document.getElementById("origin");
+const heroHost = document.getElementById("hero-host");
+const kindCount = document.getElementById("kind-count");
+const kindCells = [...document.querySelectorAll(".kind")];
 const dataTypes = document.getElementById("data-types");
 const clearButton = document.getElementById("clear");
 const reloadButton = document.getElementById("reload");
 const warning = document.getElementById("warning");
 const toast = document.getElementById("toast");
 
+const DEFAULT_CLEAR_LABEL = "Clear selected data";
+// A second click this soon after arming is the same double-click, not a
+// confirmation.
+const ARM_GUARD_MS = 800;
+
 let tabId = null;
 let origin = null;
 let armed = false;
+let armedAt = 0;
+let clearing = false;
 let toastTimer = null;
+let inspectRun = 0;
 
 function setStatus(state, label) {
-  statusChip.dataset.state = state;
+  hero.dataset.state = state;
   statusText.textContent = label;
 }
 
@@ -32,14 +43,57 @@ function selectedTypes() {
   );
 }
 
+function hostOf(value) {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function originOf(url) {
+  try {
+    const value = new URL(url || "").origin;
+    return /^https?:/.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 function disarm() {
   armed = false;
   warning.hidden = true;
-  clearButton.textContent = "Clear selected data";
-  setStatus("ok", "Ready");
+  clearButton.dataset.armed = "false";
+  clearButton.textContent = DEFAULT_CLEAR_LABEL;
+  if (hero.dataset.state === "issue" && statusText.textContent === "Confirm") {
+    setStatus("ok", "Ready");
+  }
+}
+
+function setRowText(id, text) {
+  document.getElementById(id).textContent = text;
+}
+
+// The hero shows which of the five kinds this site holds; null = unknown.
+function renderKinds(found) {
+  for (const cell of kindCells) {
+    cell.dataset.has = String(Boolean(found?.[cell.dataset.kind]));
+  }
+  kindCount.textContent = found
+    ? String(Object.values(found).filter(Boolean).length)
+    : "—";
+}
+
+function setUnreadable(note) {
+  setRowText("local-count", note);
+  setRowText("database-count", note);
+  setRowText("cookie-count", `${note} · may sign you out`);
+  setRowText("worker-count", note);
+  renderKinds(null);
 }
 
 async function inspect() {
+  const run = ++inspectRun;
   disarm();
   setStatus("busy", "Inspecting");
   dataTypes.disabled = true;
@@ -47,27 +101,36 @@ async function inspect() {
   clearButton.hidden = false;
   reloadButton.hidden = true;
   reloadButton.disabled = false;
+  renderKinds(null);
 
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  tabId = tab && Number.isInteger(tab.id) ? tab.id : null;
+  let tab = null;
   try {
-    origin = new URL((tab && tab.url) || "").origin;
-    if (!/^https?:/.test(origin)) throw new Error("restricted");
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   } catch {
-    origin = null;
+    tab = null;
   }
+  if (run !== inspectRun) return;
+  tabId = tab && Number.isInteger(tab.id) ? tab.id : null;
+  origin = originOf(tab && tab.url);
 
   if (tabId === null || !origin) {
+    origin = null;
     originLabel.textContent = "Unavailable on this page";
+    heroHost.textContent = "Current tab";
+    setUnreadable("Not available here");
     setStatus("empty", "Protected");
     return;
   }
 
   originLabel.textContent = origin;
+  heroHost.textContent = hostOf(origin);
+  let result = null;
   try {
-    const [{ result }] = await chrome.scripting.executeScript({
+    const [injection] = await chrome.scripting.executeScript({
       target: { tabId },
-      func: async () => {
+      args: [origin],
+      func: async (expectedOrigin) => {
+        if (location.origin !== expectedOrigin) return null;
         const databases =
           typeof indexedDB.databases === "function"
             ? await indexedDB.databases()
@@ -86,23 +149,36 @@ async function inspect() {
         };
       }
     });
-    document.getElementById("local-count").textContent =
-      `${result.local} local · ${result.session} session entries`;
-    document.getElementById("database-count").textContent =
-      `${result.databases} databases · ${result.caches} named caches`;
-    document.getElementById("cookie-count").textContent =
-      `${result.cookies} script-visible cookies · may sign you out`;
-    document.getElementById("worker-count").textContent = result.worker
-      ? "A service worker controls this page"
-      : "No active controller detected";
+    result = injection && injection.result;
   } catch {
-    document.getElementById("local-count").textContent = "Available to clear";
-    document.getElementById("database-count").textContent = "Available to clear";
+    result = null;
+  }
+  if (run !== inspectRun) return;
+
+  if (result && typeof result === "object") {
+    setRowText("local-count", `${result.local} local · ${result.session} session entries`);
+    setRowText("database-count", `${result.databases} databases · ${result.caches} named caches`);
+    setRowText("cookie-count", `${result.cookies} script-visible cookies · may sign you out`);
+    setRowText(
+      "worker-count",
+      result.worker ? "A service worker controls this page" : "No active controller detected"
+    );
+    renderKinds({
+      storage: result.local + result.session > 0,
+      databases: result.databases > 0,
+      cache: result.caches > 0,
+      cookies: result.cookies > 0,
+      workers: result.worker
+    });
+  } else {
+    // Clearing works through browsingData without page access; only the
+    // counts are missing (side panel after a tab switch, blocked frames).
+    setUnreadable("Could not read · available to clear");
   }
 
   dataTypes.disabled = false;
   clearButton.disabled = selectedTypes().length === 0;
-  setStatus("ok", "Ready");
+  setStatus("ok", result ? "Ready" : "Ready · counts unavailable");
 }
 
 dataTypes.addEventListener("change", () => {
@@ -110,18 +186,43 @@ dataTypes.addEventListener("change", () => {
   clearButton.disabled = selectedTypes().length === 0;
 });
 
+function arm(selected) {
+  armed = true;
+  armedAt = performance.now();
+  warning.hidden = false;
+  clearButton.dataset.armed = "true";
+  const kinds = `${selected.length} kind${selected.length === 1 ? "" : "s"}`;
+  clearButton.textContent = `Clear ${kinds} for ${hostOf(origin)}`;
+  setStatus("issue", "Confirm");
+}
+
 clearButton.addEventListener("click", async () => {
   const selected = selectedTypes();
-  if (!selected.length || !origin || tabId === null) return;
+  if (clearing || !selected.length || !origin || tabId === null) return;
 
   if (!armed) {
-    armed = true;
-    warning.hidden = false;
-    clearButton.textContent = "Confirm clear";
-    setStatus("issue", "Confirm");
+    arm(selected);
+    return;
+  }
+  if (performance.now() - armedAt < ARM_GUARD_MS) return;
+
+  // The tab may have navigated since it was inspected: never clear a site
+  // other than the one named on the button.
+  const targetOrigin = origin;
+  const targetTabId = tabId;
+  let liveTab = null;
+  try {
+    liveTab = await chrome.tabs.get(targetTabId);
+  } catch {
+    liveTab = null;
+  }
+  if (!liveTab || originOf(liveTab.url) !== targetOrigin) {
+    showToast("The tab changed site · nothing was cleared");
+    inspect();
     return;
   }
 
+  clearing = true;
   clearButton.disabled = true;
   dataTypes.disabled = true;
   setStatus("busy", "Clearing");
@@ -136,8 +237,10 @@ clearButton.addEventListener("click", async () => {
   };
 
   try {
-    await chrome.browsingData.remove({ origins: [origin] }, data);
+    await chrome.browsingData.remove({ origins: [targetOrigin] }, data);
   } catch {
+    clearing = false;
+    disarm();
     clearButton.disabled = false;
     dataTypes.disabled = false;
     setStatus("issue", "Failed");
@@ -145,19 +248,29 @@ clearButton.addEventListener("click", async () => {
     return;
   }
 
-  // browsingData has no session-storage type, so it is cleared in the page.
-  // The removal above already happened; a closed tab only skips this part.
+  // browsingData has no session-storage type, so it is cleared in the page,
+  // and only if the page still belongs to the origin that was cleared.
   let sessionCleared = true;
   if (selected.includes("localStorage")) {
     try {
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        func: () => sessionStorage.clear()
+      const [injection] = await chrome.scripting.executeScript({
+        target: { tabId: targetTabId },
+        args: [targetOrigin],
+        func: (expectedOrigin) => {
+          if (location.origin !== expectedOrigin) return false;
+          sessionStorage.clear();
+          return true;
+        }
       });
+      sessionCleared = injection?.result === true;
     } catch {
       sessionCleared = false;
     }
   }
+  clearing = false;
+  armed = false;
+  clearButton.dataset.armed = "false";
+  clearButton.textContent = DEFAULT_CLEAR_LABEL;
   warning.hidden = true;
   clearButton.hidden = true;
   reloadButton.hidden = false;
@@ -175,17 +288,10 @@ reloadButton.addEventListener("click", async () => {
   reloadButton.disabled = true;
   setStatus("busy", "Reloading");
   showToast("Reloading the cleared site");
-  const reloadedTabId = tabId;
-  const onUpdated = (updatedTabId, changeInfo) => {
-    if (updatedTabId !== reloadedTabId || changeInfo.status !== "complete") return;
-    chrome.tabs.onUpdated.removeListener(onUpdated);
-    inspect();
-  };
-  chrome.tabs.onUpdated.addListener(onUpdated);
   try {
-    await chrome.tabs.reload(reloadedTabId);
+    // tabs.onUpdated below inspects again once the page has loaded.
+    await chrome.tabs.reload(tabId);
   } catch {
-    chrome.tabs.onUpdated.removeListener(onUpdated);
     reloadButton.disabled = false;
     setStatus("issue", "Tab closed");
     showToast("That tab is no longer open");
@@ -193,6 +299,32 @@ reloadButton.addEventListener("click", async () => {
 });
 
 document.getElementById("refresh").addEventListener("click", inspect);
+
+// Follow the tab in view (the side panel stays open across tab switches and
+// navigations), so the origin on screen is always the one that gets cleared.
+let panelWindowId = null;
+chrome.windows
+  .getCurrent()
+  .then((currentWindow) => {
+    panelWindowId = currentWindow.id;
+  })
+  .catch(() => {});
+
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  if (clearing) return;
+  if (panelWindowId === null || activeInfo.windowId === panelWindowId) inspect();
+});
+
+chrome.tabs.onUpdated.addListener((updatedTabId, changeInfo) => {
+  if (clearing || updatedTabId !== tabId) return;
+  if (changeInfo.url !== undefined && originOf(changeInfo.url) !== origin) {
+    inspect();
+  } else if (changeInfo.status === "complete") {
+    inspect();
+  } else if (changeInfo.status === "loading" && armed) {
+    disarm();
+  }
+});
 
 inspect();
 

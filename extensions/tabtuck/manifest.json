@@ -1,29 +1,48 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "142",
-  "name": "TabTuck — Tab Memory Saver",
-  "version": "0.5.0",
+  "name": "TabTuck \u2014 Tab Memory Saver",
+  "version": "0.6.0",
   "description": "Tucks away idle tabs on a visible wake page, then discards them to reduce Chrome memory and background power use.",
-  "permissions": ["tabs", "storage", "alarms", "contextMenus", "sidePanel", "favicon"],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "permissions": [
+    "tabs",
+    "storage",
+    "alarms",
+    "contextMenus",
+    "sidePanel",
+    "favicon"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["forms.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "forms.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     }
   ],
   "commands": {
     "sleep-current": {
-      "suggested_key": { "default": "Alt+Shift+S" },
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
       "description": "Sleep the current tab"
     },
     "sleep-others": {
-      "suggested_key": { "default": "Alt+Shift+O" },
+      "suggested_key": {
+        "default": "Alt+Shift+O"
+      },
       "description": "Sleep other tabs in this window"
     }
   },
@@ -32,7 +51,8 @@
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"
-    }
+    },
+    "default_popup": "popup.html?surface=popup"
   },
   "side_panel": {
     "default_path": "popup.html?surface=panel"

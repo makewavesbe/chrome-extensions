@@ -1,15 +1,11 @@
 const groupsRoot = document.getElementById("signal-groups");
-const statusChip = document.querySelector(".status-chip");
+const statusChip = document.querySelector(".hero");
 const statusText = document.getElementById("status");
-const extensionCount = document.getElementById("extension-count");
 const flaggedCount = document.getElementById("flagged-count");
+const extCells = document.getElementById("ext-cells");
 const pageHost = document.getElementById("page-host");
 const copyReportButton = document.getElementById("copy-report");
 const toast = document.getElementById("toast");
-const auditBar = document.getElementById("audit-bar");
-const auditVerdict = document.getElementById("audit-verdict");
-const auditStatus = document.getElementById("audit-status");
-const runAuditButton = document.getElementById("run-audit");
 const isolationBar = document.getElementById("isolation-bar");
 const isolationVerdict = document.getElementById("isolation-verdict");
 const isolationStatus = document.getElementById("isolation-status");
@@ -17,6 +13,12 @@ const runIsolationButton = document.getElementById("run-isolation");
 
 const SELF_ID = chrome.runtime.id;
 const ISOLATION_KEY = "isolationTest";
+const MAX_EXT_CELLS = 48;
+// Outside a test a row switch only arms on the first press; it disarms after
+// this long, and a second press sooner than CONFIRM_GUARD_MS is ignored as
+// the tail of a double-click.
+const CONFIRM_WINDOW_MS = 4000;
+const CONFIRM_GUARD_MS = 400;
 
 let activeTabId = null;
 let activeTabUrl = "";
@@ -26,6 +28,7 @@ let currentFilter = "all";
 let toastTimer = 0;
 let refreshTimer = 0;
 let isolation = null;
+let isolationBusy = false;
 const actionItems = new Map();
 
 function setStatus(state, label) {
@@ -53,23 +56,19 @@ function showToast(message) {
   );
 }
 
-function emptyState(title, note, loading = false) {
+function emptyState(title, note) {
+  const card = document.createElement("div");
+  card.className = "card";
   const container = document.createElement("div");
-  container.className = "empty-state";
-
-  if (loading) {
-    const loader = document.createElement("span");
-    loader.className = "loader";
-    loader.setAttribute("aria-hidden", "true");
-    container.appendChild(loader);
-  }
+  container.className = "empty";
+  card.appendChild(container);
 
   const heading = document.createElement("strong");
   heading.textContent = title;
   const copy = document.createElement("span");
   copy.textContent = note;
   container.append(heading, copy);
-  return container;
+  return card;
 }
 
 const INSTALL_SOURCES = {
@@ -150,77 +149,96 @@ function stateMark(state) {
   }[state] || "i";
 }
 
-function toggleIcon() {
-  const wrapper = document.createElement("span");
-  wrapper.className = "row-action";
-  wrapper.setAttribute("aria-hidden", "true");
-  wrapper.innerHTML =
-    '<svg viewBox="0 0 20 20"><path d="M10 3v7"></path><path d="M5.6 5.4a6.2 6.2 0 1 0 8.8 0"></path></svg>';
-  return wrapper;
+function toggleControl(item, id) {
+  const control = document.createElement("button");
+  control.type = "button";
+  control.className = "ext-toggle";
+  control.dataset.signalId = id;
+  control.dataset.key = item.id;
+  control.setAttribute("role", "switch");
+  control.setAttribute("aria-checked", String(item.enabled));
+  control.setAttribute("aria-label", item.label);
+  const track = document.createElement("span");
+  track.className = "switch-track";
+  track.setAttribute("aria-hidden", "true");
+  const confirm = document.createElement("span");
+  confirm.className = "confirm-text";
+  confirm.textContent = item.enabled ? "Disable?" : "Enable?";
+  control.append(track, confirm);
+  return control;
 }
 
 function signalRow(item, id) {
-  const row = document.createElement(item.action ? "button" : "div");
-  row.className = "signal-row";
+  const row = document.createElement("div");
+  row.className = "row signal-row";
   row.dataset.state = item.state;
 
-  if (item.action) {
-    row.type = "button";
-    row.dataset.signalId = id;
-    row.setAttribute(
-      "aria-label",
-      `${stateLabel(item.state)}: ${item.label}. ${item.value}. ${
-        item.enabled ? "Disable this extension" : "Enable this extension"
-      }`
-    );
-  }
-
   const mark = document.createElement("span");
-  mark.className = "signal-mark";
-  mark.textContent = stateMark(item.state);
+  mark.className = "dot";
+  mark.dataset.state = item.state;
   mark.setAttribute("aria-hidden", "true");
 
+  const copy = document.createElement("span");
+  copy.className = "row-main";
+
+  const topLine = document.createElement("span");
+  topLine.className = "row-title";
   const srState = document.createElement("span");
   srState.className = "sr-only";
   srState.textContent = `${stateLabel(item.state)}: `;
-
-  const copy = document.createElement("span");
-  copy.className = "signal-copy";
-
-  const topLine = document.createElement("span");
-  topLine.className = "signal-topline";
   const label = document.createElement("span");
-  label.className = "signal-label";
+  label.className = "signal-name";
   label.textContent = item.label;
-  topLine.appendChild(label);
+  topLine.append(srState, label, " ");
+  if (item.badge) {
+    const badge = document.createElement("span");
+    badge.className = "chip";
+    badge.dataset.kind = item.matchesSite ? "site" : "off";
+    badge.textContent = item.badge;
+    topLine.appendChild(badge);
+  }
 
   const value = document.createElement("span");
-  value.className = "signal-value";
+  value.className = "row-sub";
   value.textContent = item.value;
   copy.append(topLine, value);
 
   if (item.note) {
     const note = document.createElement("span");
-    note.className = "signal-note";
+    note.className = "row-sub";
     note.textContent = item.note;
     copy.appendChild(note);
   }
 
-  const tail = document.createElement("span");
-  tail.className = "signal-tail";
-  if (item.badge) {
-    const badge = document.createElement("span");
-    badge.className = "signal-badge";
-    badge.textContent = item.badge;
-    tail.appendChild(badge);
-  }
-  if (item.action) tail.appendChild(toggleIcon());
-
-  row.append(mark, srState, copy, tail);
+  row.append(mark, copy);
+  if (item.action) row.appendChild(toggleControl(item, id));
   return row;
 }
 
+function renderCells() {
+  const items = signalGroups.flatMap((group) => group.items);
+  const shown = items.slice(0, MAX_EXT_CELLS);
+  const cells = shown.map((item) => {
+    const cell = document.createElement("span");
+    cell.className = "ext-cell";
+    cell.dataset.flagged = String(item.group === "attention");
+    cell.dataset.enabled = String(item.enabled);
+    return cell;
+  });
+  if (items.length > shown.length) {
+    const more = document.createElement("span");
+    more.className = "ext-more";
+    more.textContent = `+${items.length - shown.length}`;
+    cells.push(more);
+  }
+  extCells.replaceChildren(...cells);
+}
+
 function render() {
+  // Rebuilt on every refresh: keep keyboard focus on the same extension.
+  const active = document.activeElement;
+  const focusedKey =
+    active && groupsRoot.contains?.(active) ? active.dataset?.key : "";
   groupsRoot.replaceChildren();
   actionItems.clear();
 
@@ -241,7 +259,7 @@ function render() {
     );
 
     const heading = document.createElement("div");
-    heading.className = "group-heading";
+    heading.className = "label group-heading";
     const title = document.createElement("h3");
     title.id = `group-${group.key}-heading`;
     title.textContent = group.label;
@@ -251,7 +269,7 @@ function render() {
     heading.append(title, count);
 
     const list = document.createElement("div");
-    list.className = "signal-list";
+    list.className = "card signal-list";
     items.forEach((item, itemIndex) => {
       const id = `${group.key}-${groupIndex}-${itemIndex}`;
       if (item.action) actionItems.set(id, item);
@@ -276,74 +294,82 @@ function render() {
           )
     );
   }
+
+  if (focusedKey) {
+    const match = [...groupsRoot.querySelectorAll("[data-key]")].find(
+      (element) => element.dataset.key === focusedKey
+    );
+    if (match) match.focus();
+  }
 }
 
 function updateSummary() {
   const items = signalGroups.flatMap((group) => group.items);
   const flagged = items.filter((item) => item.group === "attention");
-  const interferers = items.filter((item) => item.group === "interferes");
-  extensionCount.textContent = String(items.length);
+  const onSite = items.filter((item) => item.matchesSite);
   flaggedCount.textContent = String(flagged.length);
-
-  auditBar.dataset.state = items.length
-    ? flagged.length
-      ? "issue"
-      : "ok"
-    : "idle";
-  auditVerdict.textContent = items.length
-    ? flagged.length
-      ? `${flagged.length} flagged`
-      : "All clear"
-    : "Ready";
-  auditStatus.textContent = interferers.length
-    ? `${interferers.length} may interfere with sites`
-    : "Management data only";
+  renderCells();
 
   if (!items.length) {
-    setStatus("empty", "No extensions");
-  } else {
-    setStatus(
-      flagged.length ? "issue" : "ok",
-      flagged.length
-        ? `${flagged.length} flagged`
-        : "All clear"
-    );
+    setStatus("empty", "No other extensions");
+    return;
   }
+  const count = `${items.length} extension${items.length === 1 ? "" : "s"}`;
+  setStatus(
+    flagged.length ? "issue" : "ok",
+    activeTabUrl ? `${count} · ${onSite.length} can change this site` : count
+  );
 }
 
 function syncIsolationCard() {
   if (isolation) {
     isolationBar.dataset.state = "running";
-    isolationVerdict.textContent = "In test";
-    isolationStatus.textContent = "Toggles reload this page";
-    runIsolationButton.setAttribute(
-      "aria-label",
-      "End the isolation test and restore extensions"
-    );
-    runIsolationButton.title = "End test and restore";
+    isolationVerdict.textContent = "running";
+    isolationStatus.textContent =
+      "Switch suspects off; each switch reloads this page. They stay off until you end the test.";
+    runIsolationButton.textContent = "End test and restore";
   } else {
     isolationBar.dataset.state = "idle";
     isolationVerdict.textContent = "Ready";
-    isolationStatus.textContent = "Disable suspects, then reload";
-    runIsolationButton.setAttribute(
-      "aria-label",
-      "Start the isolation test"
-    );
-    runIsolationButton.title = "Start the isolation test";
+    isolationStatus.textContent =
+      "Start it on the page that misbehaves, then switch suspects off.";
+    runIsolationButton.textContent = "Start the isolation test";
   }
 }
 
+function validIsolation(value) {
+  return Array.isArray(value?.snapshot) ? value : null;
+}
+
+// The tab id read at the last refresh can be stale (tab switched or closed),
+// so ask Chrome which tab is in front right before reloading it.
 async function reloadActiveTab() {
-  if (!Number.isInteger(activeTabId)) return;
   try {
-    await chrome.tabs.reload(activeTabId);
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true
+    });
+    if (Number.isInteger(tab?.id)) await chrome.tabs.reload(tab.id);
   } catch {
     // Chrome pages and closed tabs cannot be reloaded; the audit still works.
   }
 }
 
 async function startIsolation() {
-  const snapshot = extensions
+  // Another panel may have started a test since this one last read storage.
+  const stored = validIsolation(
+    (await chrome.storage.local.get(ISOLATION_KEY))[ISOLATION_KEY]
+  );
+  if (stored) {
+    isolation = stored;
+    syncIsolationCard();
+    render();
+    showToast("A test is already running · end it first");
+    return;
+  }
+  // Snapshot from Chrome's current inventory, not this panel's last render.
+  const current = await chrome.management.getAll();
+  const snapshot = current
     .filter(
       (info) =>
         info.type === "extension" &&
@@ -355,33 +381,99 @@ async function startIsolation() {
   isolation = { snapshot };
   await chrome.storage.local.set({ [ISOLATION_KEY]: isolation });
   syncIsolationCard();
+  render();
   showToast("Test started — toggle suspects off");
 }
 
+function isNotFoundError(error) {
+  return /no extension|not found|failed to find|doesn't exist|does not exist/i.test(
+    String(error?.message || error)
+  );
+}
+
 async function endIsolation() {
-  const snapshot = isolation?.snapshot || [];
+  const stored = validIsolation(
+    (await chrome.storage.local.get(ISOLATION_KEY))[ISOLATION_KEY]
+  );
+  const snapshot = (stored || isolation)?.snapshot || [];
   let restored = 0;
+  const failed = [];
   for (const id of snapshot) {
+    let info;
     try {
-      const info = await chrome.management.get(id);
-      if (!info.enabled) {
-        await chrome.management.setEnabled(id, true);
-        restored += 1;
-      }
+      info = await chrome.management.get(id);
+    } catch (error) {
+      // Only an extension that is gone may be skipped; any other error keeps
+      // it in the snapshot so the user can retry.
+      if (!isNotFoundError(error)) failed.push({ id, name: id });
+      continue;
+    }
+    if (info.enabled) continue;
+    try {
+      await chrome.management.setEnabled(id, true);
+      restored += 1;
     } catch {
-      // Uninstalled mid-test; nothing to restore.
+      failed.push({ id, name: info.name || id });
     }
   }
-  isolation = null;
-  await chrome.storage.local.remove(ISOLATION_KEY);
+
+  if (failed.length) {
+    isolation = { snapshot: failed.map((entry) => entry.id) };
+    await chrome.storage.local.set({ [ISOLATION_KEY]: isolation });
+  } else {
+    isolation = null;
+    await chrome.storage.local.remove(ISOLATION_KEY);
+  }
   syncIsolationCard();
   if (restored) await reloadActiveTab();
   await refreshAll();
-  showToast(
-    restored
-      ? `Restored ${restored} extension${restored === 1 ? "" : "s"}`
-      : "Test ended — nothing to restore"
-  );
+  if (failed.length) {
+    showToast(
+      `Could not switch back on: ${failed.map((entry) => entry.name).join(", ")} · press End test to retry`
+    );
+  } else {
+    showToast(
+      restored
+        ? `Restored ${restored} extension${restored === 1 ? "" : "s"}`
+        : "Test ended — nothing to restore"
+    );
+  }
+}
+
+const armedToggles = new Map();
+
+function disarmToggle(control) {
+  const armed = armedToggles.get(control);
+  if (armed) window.clearTimeout(armed.timer);
+  armedToggles.delete(control);
+  control.dataset.confirm = "false";
+  control.setAttribute("aria-label", control.dataset.baseLabel || "");
+}
+
+// Outside a test nothing restores an extension, so the first press only
+// arms the switch ("Disable?") and a second, deliberate press acts.
+function handleToggle(control, item) {
+  if (isolation) {
+    toggleExtension(item).catch(() => {});
+    return;
+  }
+  const armed = armedToggles.get(control);
+  if (!armed) {
+    control.dataset.baseLabel = control.getAttribute("aria-label") || "";
+    control.dataset.confirm = "true";
+    control.setAttribute(
+      "aria-label",
+      `${item.enabled ? "Disable" : "Enable"} ${item.label}? Press again to confirm`
+    );
+    armedToggles.set(control, {
+      at: Date.now(),
+      timer: window.setTimeout(() => disarmToggle(control), CONFIRM_WINDOW_MS)
+    });
+    return;
+  }
+  if (Date.now() - armed.at < CONFIRM_GUARD_MS) return;
+  disarmToggle(control);
+  toggleExtension(item).catch(() => {});
 }
 
 async function toggleExtension(item) {
@@ -430,9 +522,7 @@ async function refreshAll() {
 
   extensions = items;
   signalGroups = groupExtensions(items, activeTabUrl, SELF_ID);
-  pageHost.textContent = activeTabUrl
-    ? `Site match: ${hostFromUrl(activeTabUrl)}`
-    : "Site match pending — open the panel from a web tab";
+  pageHost.textContent = activeTabUrl ? hostFromUrl(activeTabUrl) : "No web page";
   copyReportButton.disabled = false;
   render();
   updateSummary();
@@ -484,10 +574,10 @@ function reportText() {
 }
 
 groupsRoot.addEventListener("click", (event) => {
-  const row = event.target.closest?.("[data-signal-id]");
-  if (!row) return;
-  const item = actionItems.get(row.dataset.signalId);
-  if (item) toggleExtension(item).catch(() => {});
+  const control = event.target.closest?.("[data-signal-id]");
+  if (!control) return;
+  const item = actionItems.get(control.dataset.signalId);
+  if (item) handleToggle(control, item);
 });
 
 document.querySelectorAll(".filters button").forEach((button) => {
@@ -508,13 +598,27 @@ document.getElementById("refresh").addEventListener("click", () => {
   refreshAll().catch(() => {});
 });
 
-runAuditButton.addEventListener("click", () => {
-  setStatus("scanning", "Scanning");
-  refreshAll().catch(() => {});
+runIsolationButton.addEventListener("click", async () => {
+  if (isolationBusy) return;
+  isolationBusy = true;
+  runIsolationButton.disabled = true;
+  try {
+    await (isolation ? endIsolation() : startIsolation());
+  } catch {
+    showToast("Chrome would not change the test state");
+  } finally {
+    isolationBusy = false;
+    runIsolationButton.disabled = false;
+  }
 });
 
-runIsolationButton.addEventListener("click", () => {
-  (isolation ? endIsolation() : startIsolation()).catch(() => {});
+// A second open panel (popup and side panel, or two windows) follows the
+// test state this one changes, and the other way round.
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area !== "local" || !changes[ISOLATION_KEY]) return;
+  isolation = validIsolation(changes[ISOLATION_KEY].newValue);
+  syncIsolationCard();
+  render();
 });
 
 copyReportButton.addEventListener("click", () => {
@@ -540,9 +644,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 (async () => {
   try {
     const stored = await chrome.storage.local.get(ISOLATION_KEY);
-    if (Array.isArray(stored[ISOLATION_KEY]?.snapshot)) {
-      isolation = stored[ISOLATION_KEY];
-    }
+    isolation = validIsolation(stored[ISOLATION_KEY]);
   } catch {
     isolation = null;
   }

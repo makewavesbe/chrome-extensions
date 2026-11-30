@@ -1,14 +1,11 @@
 const elements = {
   statusPill: document.querySelector("#status-pill"),
   statusLabel: document.querySelector("#status-label"),
-  pageInitial: document.querySelector("#page-initial"),
-  pageTitle: document.querySelector("#page-title"),
   pageHost: document.querySelector("#page-host"),
   refreshButton: document.querySelector("#refresh-button"),
   eventCount: document.querySelector("#event-count"),
-  issueCount: document.querySelector("#issue-count"),
-  commerceCount: document.querySelector("#commerce-count"),
-  containerCount: document.querySelector("#container-count"),
+  eventWord: document.querySelector("#event-word"),
+  eventTicks: document.querySelector("#event-ticks"),
   searchInput: document.querySelector("#search-input"),
   layerSelect: document.querySelector("#layer-select"),
   filterButtons: [...document.querySelectorAll(".filter-button")],
@@ -34,10 +31,22 @@ const state = {
   layer: "all",
   liveCounter: 0,
   renderQueued: false,
-  accessExpired: false
+  accessExpired: false,
+  // Set while another tab is in front; holds the tab Eventloom inspected.
+  leftTabId: null,
+  // A short word ("Scanning", "Unavailable") replaces the counts while set.
+  notice: "Scanning",
+  layerKey: "",
+  cards: new Map()
 };
 
-function scanPageDataLayers() {
+const TICK_COUNT = 48;
+// Only the real ID shapes, case-sensitive: a file such as /g-grid.js is not
+// a GA4 tag. Floodlight (DC-) and Google tag (GT-) IDs keep their shapes too.
+const TAG_ID_SOURCE =
+  "\\b(?:GTM-[A-Z0-9]{4,}|GT-[A-Z0-9]{6,}|G-[A-Z0-9]{6,}|AW-\\d{6,}|DC-\\d{6,}|UA-\\d+-\\d+)\\b";
+
+function scanPageDataLayers(tagIdSource) {
   function serialise(value, seen = new WeakSet(), depth = 0) {
     if (value === null || value === undefined) return value ?? null;
     if (typeof value === "string" || typeof value === "boolean") return value;
@@ -49,7 +58,9 @@ function scanPageDataLayers() {
     if (typeof Node !== "undefined" && value instanceof Node) {
       return `[${value.nodeName || "Node"}]`;
     }
-    if (value instanceof Date) return value.toISOString();
+    if (value instanceof Date) {
+      return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
+    }
     if (typeof value !== "object") return String(value);
     if (seen.has(value)) return "[Circular]";
     seen.add(value);
@@ -59,7 +70,13 @@ function scanPageDataLayers() {
     if (Array.isArray(value) || isArguments) {
       return Array.from(value)
         .slice(0, 200)
-        .map((item) => serialise(item, seen, depth + 1));
+        .map((item) => {
+          try {
+            return serialise(item, seen, depth + 1);
+          } catch {
+            return "[Unreadable]";
+          }
+        });
     }
 
     const output = {};
@@ -75,13 +92,12 @@ function scanPageDataLayers() {
 
   const names = new Set(["dataLayer"]);
   const containerIds = new Set();
-  const tagPattern =
-    /\b(?:GTM-[A-Z0-9]+|GT-[A-Z0-9]+|G-[A-Z0-9]+|AW-[0-9]+|DC-[0-9]+|UA-[0-9]+-[0-9]+)\b/gi;
+  const tagPattern = new RegExp(tagIdSource, "g");
 
   for (const node of document.querySelectorAll("script[src], iframe[src]")) {
     const source = node.src || "";
     for (const match of source.match(tagPattern) || []) {
-      containerIds.add(match.toUpperCase());
+      containerIds.add(match);
     }
     try {
       const url = new URL(source, location.href);
@@ -109,7 +125,14 @@ function scanPageDataLayers() {
     const offset = Math.max(0, total - 500);
     const entries = layer
       .slice(offset)
-      .map((entry) => serialise(entry));
+      .map((entry) => {
+        // One unreadable entry must not fail the whole scan.
+        try {
+          return serialise(entry);
+        } catch {
+          return "[Unreadable]";
+        }
+      });
     layers.push({ name, total, offset, entries });
   }
 
@@ -120,9 +143,32 @@ function scanPageDataLayers() {
   };
 }
 
-function setStatus(label, tone = "ok") {
-  elements.statusLabel.textContent = label;
+
+// tone: busy | ok | issue | live. With a notice the status shows that word;
+// without one it shows the counts.
+function setStatus(notice, tone = "ok") {
+  state.notice = notice || "";
   elements.statusPill.dataset.tone = tone;
+  updateStatusLine();
+}
+
+function updateStatusLine(summary) {
+  const counts = summary || EventloomAnalyzer.summarize(
+    state.records,
+    state.scan?.containers || []
+  );
+  elements.liveIndicator.hidden = !state.live;
+  if (state.notice) {
+    elements.statusLabel.textContent = state.notice;
+    return;
+  }
+  const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const parts = [
+    plural(counts.issues, "issue"),
+    `${counts.ecommerce} commerce`,
+    plural(counts.containers, "tag")
+  ];
+  elements.statusLabel.textContent = parts.join(" · ");
 }
 
 function announce(message) {
@@ -134,7 +180,7 @@ function announce(message) {
 
 function safeHost(url) {
   try {
-    return new URL(url).hostname.replace(/^www\./, "");
+    return new URL(url).hostname.replace(/^www\./, "") || "Current page";
   } catch {
     return "Current page";
   }
@@ -147,14 +193,16 @@ function isInspectable(url) {
 function updatePageContext(page) {
   const title = page?.title || state.tab?.title || "Current page";
   const url = page?.url || state.tab?.url || "";
-  const host = safeHost(url);
-  elements.pageTitle.textContent = title;
-  elements.pageHost.textContent = host;
-  elements.pageInitial.textContent = (host[0] || "—").toUpperCase();
+  elements.pageHost.textContent = url ? safeHost(url) : "Current tab";
+  elements.pageHost.title = title;
 }
 
 function updateLayerSelect() {
   const names = [...new Set(state.records.map((record) => record.layer))];
+  const key = names.join("\n");
+  // Rebuilding the options on every live push would close an open menu.
+  if (key === state.layerKey) return;
+  state.layerKey = key;
   const previous = state.layer;
   elements.layerSelect.replaceChildren();
   const all = document.createElement("option");
@@ -171,6 +219,19 @@ function updateLayerSelect() {
   elements.layerSelect.value = state.layer;
 }
 
+function haystack(record) {
+  if (record.haystack === undefined) {
+    let text = `${record.name} ${record.layer} ${record.type}`;
+    try {
+      text += ` ${JSON.stringify(record.entry)}`;
+    } catch {
+      // A serialised entry should stringify, but the visible metadata still works.
+    }
+    record.haystack = text.toLowerCase();
+  }
+  return record.haystack;
+}
+
 function filteredRecords() {
   const query = state.query.trim().toLowerCase();
   return state.records.filter((record) => {
@@ -179,61 +240,53 @@ function filteredRecords() {
     if (state.filter === "ecommerce" && record.type !== "ecommerce") return false;
     if (state.filter === "consent" && record.type !== "consent") return false;
     if (!query) return true;
-    let haystack = `${record.name} ${record.layer} ${record.type}`;
-    try {
-      haystack += ` ${JSON.stringify(record.entry)}`;
-    } catch {
-      // A serialised entry should stringify, but the visible metadata still works.
-    }
-    return haystack.toLowerCase().includes(query);
+    return haystack(record).includes(query);
   });
+}
+
+function isKeyEvent(record) {
+  return record.type === "ecommerce" || record.type === "consent";
 }
 
 function createEventCard(record) {
   const card = document.createElement("details");
-  card.className = "event-card";
+  card.className = "event";
   card.dataset.source = record.source;
-  if (record.issues.length) card.classList.add("has-issues");
+  card.dataset.type = record.type;
 
   const summary = document.createElement("summary");
-  summary.className = "event-summary";
+  summary.className = "row";
 
-  const node = document.createElement("span");
-  node.className = "event-node";
-  node.setAttribute("aria-hidden", "true");
-  node.append(document.createElement("span"));
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.setAttribute("aria-hidden", "true");
 
   const main = document.createElement("span");
-  main.className = "event-main";
+  main.className = "row-main";
   const name = document.createElement("span");
-  name.className = "event-name";
+  name.className = "row-title";
   name.textContent = record.name;
-
   const meta = document.createElement("span");
-  meta.className = "event-meta";
-  const type = document.createElement("span");
-  type.className = "type-pill";
-  type.dataset.type = record.type;
-  type.textContent = record.type;
-  meta.append(type);
-
+  meta.className = "row-sub";
+  meta.textContent = `${record.type} · ${record.layer}`;
   if (record.issues.length) {
     const issue = document.createElement("span");
-    issue.className = "issue-pill";
-    issue.textContent = `${record.issues.length} ${record.issues.length === 1 ? "issue" : "issues"}`;
+    issue.className = "issue-count";
+    issue.textContent = ` · ${record.issues.length} ${record.issues.length === 1 ? "issue" : "issues"}`;
     meta.append(issue);
   }
-
-  const layer = document.createElement("span");
-  layer.className = "layer-name";
-  layer.textContent = record.layer;
-  meta.append(layer);
   main.append(name, meta);
 
+  const end = document.createElement("span");
+  end.className = "row-end";
   const index = document.createElement("span");
-  index.className = "event-index";
-  index.textContent = record.source === "live" ? "now" : `#${record.index + 1}`;
-  summary.append(node, main, index);
+  index.textContent = record.source === "live" ? "live" : `#${record.index + 1}`;
+  end.append(index);
+  end.insertAdjacentHTML(
+    "beforeend",
+    '<svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>'
+  );
+  summary.append(dot, main, end);
 
   const details = document.createElement("div");
   details.className = "event-details";
@@ -252,7 +305,6 @@ function createEventCard(record) {
   jsonWrap.className = "json-wrap";
   const pre = document.createElement("pre");
   const code = document.createElement("code");
-  code.textContent = JSON.stringify(record.entry, null, 2);
   pre.append(code);
   const copy = document.createElement("button");
   copy.className = "copy-button";
@@ -263,6 +315,12 @@ function createEventCard(record) {
   jsonWrap.append(pre, copy);
   details.append(jsonWrap);
   card.append(summary, details);
+  // The JSON is only written when the entry is first opened.
+  card.addEventListener("toggle", () => {
+    if (card.open && !code.textContent) {
+      code.textContent = JSON.stringify(record.entry, null, 2);
+    }
+  });
   return card;
 }
 
@@ -272,6 +330,48 @@ function showEmpty(title, copy) {
   elements.emptyState.hidden = false;
 }
 
+function renderTicks() {
+  const latest = state.records.slice(-TICK_COUNT);
+  const ticks = elements.eventTicks;
+  while (ticks.children.length > latest.length) ticks.lastChild.remove();
+  while (ticks.children.length < latest.length) {
+    const tick = document.createElement("span");
+    tick.className = "event-tick";
+    ticks.append(tick);
+  }
+  latest.forEach((record, index) => {
+    const kind = isKeyEvent(record) ? "key" : "other";
+    const tick = ticks.children[index];
+    if (tick.dataset.kind !== kind) tick.dataset.kind = kind;
+  });
+}
+
+// Reuses one element per record id, so a live push only inserts the new
+// entry: open entries stay open, and focus and scroll stay where they were.
+function renderTimeline(visible) {
+  const liveIds = new Set(state.records.map((record) => record.id));
+  for (const id of state.cards.keys()) {
+    if (!liveIds.has(id)) state.cards.delete(id);
+  }
+  const wanted = visible.map((record) => {
+    let card = state.cards.get(record.id);
+    if (!card) {
+      card = createEventCard(record);
+      state.cards.set(record.id, card);
+    }
+    return card;
+  });
+  const timeline = elements.timeline;
+  const wantedSet = new Set(wanted);
+  for (const child of [...timeline.children]) {
+    if (!wantedSet.has(child)) child.remove();
+  }
+  wanted.forEach((card, index) => {
+    const current = timeline.children[index];
+    if (current !== card) timeline.insertBefore(card, current || null);
+  });
+}
+
 function render() {
   state.renderQueued = false;
   const summary = EventloomAnalyzer.summarize(
@@ -279,25 +379,35 @@ function render() {
     state.scan?.containers || []
   );
   elements.eventCount.textContent = String(summary.events);
-  elements.issueCount.textContent = String(summary.issues);
-  elements.commerceCount.textContent = String(summary.ecommerce);
-  elements.containerCount.textContent = String(summary.containers);
+  elements.eventWord.textContent = summary.events === 1 ? "event" : "events";
+  updateStatusLine(summary);
+  renderTicks();
   elements.exportButton.disabled = state.records.length === 0;
 
   const visible = filteredRecords().slice().reverse();
-  elements.timeline.replaceChildren(...visible.map(createEventCard));
+  renderTimeline(visible);
   elements.emptyState.hidden = visible.length > 0;
 
   if (!visible.length) {
-    if (state.accessExpired) {
+    if (state.leftTabId !== null) {
+      showEmpty(
+        "Different tab selected",
+        "Click the Eventloom icon to inspect this tab."
+      );
+    } else if (state.accessExpired) {
       showEmpty(
         "Page access expired",
-        "Chrome removes temporary access after navigation. Open Eventloom from the toolbar again on the loaded page."
+        "Chrome removes temporary access after navigation. Click the Eventloom icon again on the loaded page."
       );
     } else if (!state.scan) {
       showEmpty(
         "Scanning this page",
         "Eventloom is looking for data layers and tag containers."
+      );
+    } else if (state.protected) {
+      showEmpty(
+        "Chrome protects this page",
+        "Extensions cannot inspect Chrome settings, the Web Store, new-tab pages, or some browser-owned URLs. Open a normal website and click Eventloom again."
       );
     } else if (state.records.length === 0) {
       showEmpty(
@@ -318,8 +428,8 @@ function render() {
     ? `${state.records.length} captured`
     : `${visible.length} of ${state.records.length}`;
   elements.timelineMeta.textContent = state.live
-    ? `${suffix} · watching new pushes`
-    : `${suffix} · page snapshot`;
+    ? `· ${suffix} · watching new pushes`
+    : `· ${suffix} · page snapshot`;
 }
 
 function queueRender() {
@@ -333,18 +443,59 @@ async function getActiveTab() {
   return tabs[0] || null;
 }
 
-async function executeFiles(files, world) {
+async function executeFiles(files, world, tabId = state.tab.id) {
   await chrome.scripting.executeScript({
-    target: { tabId: state.tab.id },
+    target: { tabId },
     files,
     world
   });
+}
+
+// ---------- Live bridge lifetime ----------
+// The background stops the bridge when this page disconnects: popup closed,
+// panel closed or reloaded. pagehide alone cannot await executeScript.
+
+let bridgePort = null;
+
+function reportLive() {
+  if (typeof chrome === "undefined" || !chrome.runtime?.connect) return;
+  const message = {
+    type: "eventloom-live-state",
+    live: state.live,
+    tabId: state.live ? state.tab?.id ?? null : null
+  };
+  try {
+    if (!bridgePort) {
+      bridgePort = chrome.runtime.connect({ name: "eventloom-page" });
+      bridgePort.onDisconnect.addListener(() => {
+        bridgePort = null;
+        // A restarted service worker forgets the live tab; tell it again.
+        if (state.live) setTimeout(reportLive, 500);
+      });
+    }
+    bridgePort.postMessage(message);
+  } catch {
+    bridgePort = null;
+  }
+}
+
+function resetLiveControls() {
+  state.live = false;
+  elements.liveButton.classList.remove("is-live");
+  elements.liveButtonLabel.textContent = "Start live";
+  reportLive();
+}
+
+function issueTone() {
+  return state.records.some((record) => record.issues.length) ? "issue" : "ok";
 }
 
 async function scanPage({ announceResult = false } = {}) {
   setStatus("Scanning", "busy");
   elements.refreshButton.disabled = true;
   state.accessExpired = false;
+  state.protected = false;
+  state.leftTabId = null;
 
   try {
     state.tab = await getActiveTab();
@@ -355,6 +506,7 @@ async function scanPage({ announceResult = false } = {}) {
     const results = await chrome.scripting.executeScript({
       target: { tabId: state.tab.id },
       func: scanPageDataLayers,
+      args: [TAG_ID_SOURCE],
       world: "MAIN"
     });
     const scan = results[0]?.result;
@@ -365,30 +517,25 @@ async function scanPage({ announceResult = false } = {}) {
     updatePageContext(scan.page);
     updateLayerSelect();
     elements.liveButton.disabled = false;
-    const hasIssues = state.records.some((record) => record.issues.length);
-    if (state.live) {
-      setStatus("Live", "live");
-    } else {
-      setStatus(hasIssues ? "Review" : "Local only", hasIssues ? "issue" : "ok");
-    }
+    setStatus("", state.live ? "live" : issueTone());
     render();
     if (announceResult) {
       announce(`Scan complete. ${state.records.length} events found.`);
     }
   } catch (error) {
-    state.live = false;
+    resetLiveControls();
     state.scan = { layers: [], containers: [] };
     state.records = [];
-    elements.liveButton.classList.remove("is-live");
-    elements.liveButtonLabel.textContent = "Start live";
-    elements.liveIndicator.hidden = true;
     elements.liveButton.disabled = true;
     elements.exportButton.disabled = true;
-    setStatus("Unavailable", "issue");
-    showEmpty(
-      "Chrome protects this page",
-      "Extensions cannot inspect Chrome settings, the Web Store, new-tab pages, or some browser-owned URLs. Open a normal website and click Eventloom again."
-    );
+    // A normal website that refuses the script means activeTab is gone.
+    if (isInspectable(state.tab?.url) && error?.message !== "empty-result") {
+      state.accessExpired = true;
+      setStatus("Click the icon to inspect", "issue");
+    } else {
+      state.protected = true;
+      setStatus("Unavailable", "issue");
+    }
     render();
   } finally {
     elements.refreshButton.disabled = false;
@@ -402,15 +549,15 @@ async function startLive() {
     await executeFiles(["bridge-main.js"], "MAIN");
     state.live = true;
     elements.liveButton.classList.add("is-live");
-    elements.liveButtonLabel.textContent = "Stop live";
-    elements.liveIndicator.hidden = false;
-    setStatus("Live", "live");
+    elements.liveButtonLabel.textContent = "Stop";
+    reportLive();
+    setStatus("", "live");
     announce("Live data layer capture started.");
     render();
   } catch {
-    setStatus("Access expired", "issue");
     state.accessExpired = true;
-    announce("Page access expired. Open Eventloom from the toolbar again.");
+    setStatus("Access expired", "issue");
+    announce("Page access expired. Click the Eventloom icon again.");
     render();
   } finally {
     elements.liveButton.disabled = state.accessExpired;
@@ -425,13 +572,9 @@ async function stopLive({ quiet = false } = {}) {
   } catch {
     // The page may have navigated, which already removes the bridge.
   }
-  state.live = false;
-  elements.liveButton.classList.remove("is-live");
-  elements.liveButtonLabel.textContent = "Start live";
-  elements.liveIndicator.hidden = true;
+  resetLiveControls();
   if (!state.accessExpired) {
-    const hasIssues = state.records.some((record) => record.issues.length);
-    setStatus(hasIssues ? "Review" : "Local only", hasIssues ? "issue" : "ok");
+    setStatus("", issueTone());
     elements.liveButton.disabled = false;
   }
   if (!quiet) announce("Live capture stopped.");
@@ -511,9 +654,7 @@ function bindEvents() {
     button.addEventListener("click", () => {
       state.filter = button.dataset.filter;
       for (const sibling of elements.filterButtons) {
-        const active = sibling === button;
-        sibling.classList.toggle("is-active", active);
-        sibling.setAttribute("aria-pressed", String(active));
+        sibling.setAttribute("aria-pressed", String(sibling === button));
       }
       render();
     });
@@ -530,6 +671,19 @@ function bindEvents() {
     const button = event.target.closest(".copy-button");
     if (button) copyRecord(button.dataset.recordId, button);
   });
+}
+
+function leaveInspectedTab() {
+  state.leftTabId = state.tab.id;
+  state.scan = { layers: [], containers: [] };
+  state.records = [];
+  elements.liveButton.disabled = true;
+  elements.exportButton.disabled = true;
+  elements.pageHost.textContent = "Other tab";
+  elements.pageHost.title = "";
+  setStatus("Click the icon to inspect", "issue");
+  render();
+  announce("Different tab selected. Click Eventloom to inspect it.");
 }
 
 function bindRuntime() {
@@ -553,47 +707,47 @@ function bindRuntime() {
     }
     if (
       message?.type === "eventloom-page-changed" &&
-      message.tabId === state.tab?.id
+      message.tabId === state.tab?.id &&
+      state.leftTabId === null
     ) {
-      state.live = false;
+      resetLiveControls();
       state.accessExpired = true;
       state.scan = { layers: [], containers: [] };
       state.records = [];
-      elements.liveButton.classList.remove("is-live");
-      elements.liveButtonLabel.textContent = "Start live";
       elements.liveButton.disabled = true;
-      elements.liveIndicator.hidden = true;
       setStatus("Reopen", "issue");
       updatePageContext();
       render();
-      announce("Page changed. Reopen Eventloom from the toolbar.");
+      announce("Page changed. Click the Eventloom icon again.");
+    }
+    if (
+      message?.type === "eventloom-page-changed" &&
+      message.tabId === state.leftTabId
+    ) {
+      // The tab we left navigated, so its activeTab grant is gone.
+      state.leftTabId = -1;
     }
     if (
       message?.type === "eventloom-tab-activated" &&
       Number.isInteger(state.tab?.id) &&
-      message.tabId !== state.tab.id &&
       // Panels in other windows hear this broadcast too.
       (!Number.isInteger(state.tab.windowId) ||
         message.windowId === state.tab.windowId)
     ) {
-      const leaveCurrentTab = async () => {
-        if (state.live) await stopLive({ quiet: true });
-        state.accessExpired = true;
-        state.scan = { layers: [], containers: [] };
-        state.records = [];
-        elements.liveButton.disabled = true;
-        elements.exportButton.disabled = true;
-        setStatus("Reopen", "issue");
-        elements.pageTitle.textContent = "Different tab selected";
-        elements.pageHost.textContent = "Click Eventloom to inspect this tab";
-        elements.pageInitial.textContent = "—";
-        render();
-        announce("Different tab selected. Click Eventloom to inspect it.");
-      };
-      leaveCurrentTab();
+      if (message.tabId !== state.tab.id && state.leftTabId === null) {
+        const leave = async () => {
+          if (state.live) await stopLive({ quiet: true });
+          leaveInspectedTab();
+        };
+        leave();
+      } else if (message.tabId === state.tab.id && state.leftTabId === state.tab.id) {
+        // Back on the inspected tab: its activeTab grant still holds.
+        scanPage({ announceResult: true });
+      }
     }
     if (
-      message?.type === "eventloom-action-invoked" &&
+      (message?.type === "sidepanel-action-invoked" ||
+        message?.type === "eventloom-action-invoked") &&
       Number.isInteger(message.tabId)
     ) {
       const inspectInvokedTab = async () => {
@@ -637,7 +791,7 @@ function loadPreview() {
   updatePageContext(previewScan.page);
   updateLayerSelect();
   elements.liveButton.disabled = false;
-  setStatus("Review", "issue");
+  setStatus("", "issue");
   render();
 }
 

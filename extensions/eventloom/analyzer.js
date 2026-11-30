@@ -90,11 +90,19 @@
         .toLowerCase()
         .replace(/[-\s]/g, "_");
       const keyParts = normalized.split("_");
+      // hashed_email, email_sha256, sha256_email_address: the hashed form is
+      // what enhanced conversions ask for, not raw personal data.
+      const isHashed = keyParts.some((part) =>
+        part === "hash" || part === "hashed" || /^sha\d+$/.test(part) || part === "md5"
+      );
       const containsPersonalToken =
+        !isHashed &&
         keyParts.includes("email") ||
         keyParts.includes("phone") ||
         keyParts.includes("address");
-      if (personalKeys.has(normalized) || containsPersonalToken) found.add(key);
+      if (!isHashed && (personalKeys.has(normalized) || containsPersonalToken)) {
+        found.add(key);
+      }
       if (child && typeof child === "object") {
         findPersonalKeys(child, found, depth + 1);
       }

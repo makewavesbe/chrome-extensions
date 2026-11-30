@@ -2,18 +2,18 @@
 
 SEO check of the rendered page: title, description, canonical, robots, social previews, hreflang, images and links.
 
-Version 0.3.2 · [Download page-signals.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/page-signals.zip) · [How to install](../../README.md#install)
+Version 0.4.0 · [Download page-signals.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/page-signals.zip) · [How to install](../../README.md#install)
 
-<img src="../../screenshots/page-signals.png" width="380" alt="Page Signals inspecting makewaves.be">
+<img src="../../screenshots/page-signals.png" width="300" alt="Page Signals inspecting makewaves.be, light"> <img src="../../screenshots/page-signals-dark.png" width="300" alt="Page Signals inspecting makewaves.be, dark">
 
 ## How to use it
 
-1. Click the icon on any page. The side panel shows a 0–100 page score and every signal it found.
+1. Click the icon on any page. The top card shows a 0–100 page score and one cell per signal, with the issues lit; every signal is listed below. Tap the score for the breakdown.
 2. Switch between **All** and **Issues** to see only what needs work. The copy button next to a value copies it.
-3. Press refresh on **Technical pass** to also check the response status, `X-Robots-Tag`, internal link responses, mixed content, `robots.txt` and the sitemap.
-4. **External pass** checks outgoing links (up to 24 URLs on 10 sites).
+3. Press **Run technical pass** to also check the response status, redirects, `X-Robots-Tag`, internal link responses, mixed content, `robots.txt` and the sitemap.
+4. The play button next to **External pass** checks outgoing links (up to 24 URLs on 10 sites).
 
-Page Signals opens in the side panel. To get a popup instead, right-click its toolbar icon and switch **Use side panel by default**.
+The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 
 It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store): Chrome blocks extensions there.
 
@@ -27,7 +27,6 @@ It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store)
 ## Permissions
 
 - `activeTab`: access to the current tab, only after you click the icon
-- `contextMenus`: the right-click option **Use side panel by default**
 - `scripting`: run its reader script in that tab
 - `sidePanel`: show its panel beside the page
 - `storage`: remember settings and results in this browser

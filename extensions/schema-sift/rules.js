@@ -6,6 +6,9 @@
  * `oneOf`       → error if none of the group is present.
  * `recommended` → warning if missing (Google lists it as recommended).
  * `nested`      → apply required-checks to a sub-object (or array of them).
+ *                 With `type`, the sub-rule only applies to children of that
+ *                 type (or with no @type); a child that declares another type
+ *                 is checked against that type's own rule instead.
  *
  * This is a documented-guideline check, NOT Google's proprietary eligibility
  * verdict. Use the "Rich Results Test" button for the authoritative answer.
@@ -23,7 +26,7 @@ window.SCHEMA_RULES = {
     recommended: ["aggregateRating", "offers", "review"],
     nested: {
       // Offer requires price; priceCurrency is only recommended for a snippet.
-      offers: { required: ["price"] }
+      offers: { type: "Offer", required: ["price"] }
     }
   },
 
@@ -202,7 +205,7 @@ window.SCHEMA_RULES = {
     oneOf: [["aggregateRating", "review"]],
     recommended: ["applicationCategory", "operatingSystem"],
     nested: {
-      offers: { required: ["price"] }
+      offers: { type: "Offer", required: ["price"] }
     }
   },
 

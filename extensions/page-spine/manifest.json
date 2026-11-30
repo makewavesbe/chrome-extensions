@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Page Spine — Heading Outline",
-  "version": "0.2.3",
+  "name": "Page Spine \u2014 Heading Outline",
+  "version": "0.3.0",
   "minimum_chrome_version": "142",
   "description": "Reveals a page's heading structure, flags hierarchy problems, and jumps directly to each heading.",
   "permissions": [
     "activeTab",
-    "contextMenus",
     "scripting",
     "sidePanel",
     "storage"
@@ -21,7 +20,8 @@
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
-    }
+    },
+    "default_popup": "popup.html?surface=popup"
   },
   "side_panel": {
     "default_path": "popup.html?surface=panel"

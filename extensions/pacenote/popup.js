@@ -1,5 +1,10 @@
 const $ = (selector) => document.querySelector(selector);
-const statusChip = $(".status-chip");
+const hero = $("#hero");
+const heroHost = $("#hero-host");
+const heroScore = $("#hero-score");
+const heroRuns = $("#hero-runs");
+const runBars = $("#run-bars");
+const runTestButton = $("#run-test");
 const statusText = $("#status");
 const currentDetail = $("#current-detail");
 const noAnalysis = $("#no-analysis");
@@ -16,8 +21,7 @@ const compareSection = $("#compare-section");
 const compareCard = $("#compare");
 const compareDetail = $("#compare-detail");
 const reportButton = $("#report");
-const tabPill = $(".t-tabs-pill");
-const formTabs = [...document.querySelectorAll(".t-tab")];
+const formTabs = [...document.querySelectorAll(".form-tab")];
 const toast = $("#toast");
 const targetField = $("#target-field");
 const targetSelect = $("#target");
@@ -37,7 +41,7 @@ const apiKeyInput = $("#api-key");
 const backupNote = $("#backup-note");
 
 const { rating, orderPair, formsOf, diffForm, diffExtra, combinedForm, sourcesOf, toolsOf, signed, metricDelta, valueDelta, FORM_LABEL } = PacenoteCompare;
-const { listSessions, saveSession, deleteSession, siteOf } = PacenoteStore;
+const { listSessions, saveSession, deleteSession, siteOf, pageOf, pathOf } = PacenoteStore;
 
 const PSI_HOST = "https://pagespeed.web.dev/";
 const CATEGORY_TITLE = {
@@ -69,6 +73,9 @@ const NEW_RUN = "__new";
 const KEYS = { apiKey: "googleApiKey", job: "psiJob", pending: "psiPending", backup: "backupInfo" };
 let apiKey = "";
 let job = null;
+let tabSite = "";
+const MAX_HERO_BARS = 24;
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -91,8 +98,46 @@ function icon(path) {
 }
 
 function setStatus(state, label) {
-  statusChip.dataset.state = state;
+  hero.dataset.state = state;
   statusText.textContent = label;
+}
+
+// ---------- Hero ----------
+// The site in view: the page a pending result tested, else the active tab,
+// else the site picked under History.
+function heroSite() {
+  if (current?.testedUrl) return siteOf(current.testedUrl);
+  return tabSite || site || "";
+}
+
+function mobileScore(session) {
+  const score = session?.forms?.mobile?.categories?.performance?.score;
+  return Number.isFinite(score) ? score : null;
+}
+
+function renderHero() {
+  const key = heroSite();
+  heroHost.textContent = key || "Current tab";
+  const runs = key ? sessionsForSite(key) : [];
+  const newest = runs[0];
+  const score = mobileScore(newest);
+  heroScore.textContent = score === null ? "—" : String(score);
+  heroRuns.textContent = runs.length
+    ? `${runs.length} run${runs.length === 1 ? "" : "s"} saved for ${key}`
+    : "No runs yet";
+
+  // One bar per saved run, oldest left, height = its mobile performance score.
+  const shown = runs.slice(0, MAX_HERO_BARS).reverse();
+  runBars.replaceChildren(
+    ...shown.map((session, index) => {
+      const value = mobileScore(session);
+      return el("span", {
+        className: "run-bar",
+        dataset: { newest: String(index === shown.length - 1), empty: String(value === null) },
+        style: `height: ${value === null ? 2 : Math.max(2, value * 0.2)}px`
+      });
+    })
+  );
 }
 
 function showToast(text) {
@@ -121,7 +166,7 @@ function runTime(session) {
 function scorePill(score, label) {
   return el(
     "span",
-    { className: "score", dataset: { rating: rating(score) }, title: label },
+    { className: "score", dataset: { rating: rating(score) }, title: `${label}: ${Number.isFinite(score) ? score : "no score"}` },
     Number.isFinite(score) ? String(score) : "–",
     el("small", {}, label)
   );
@@ -142,6 +187,7 @@ async function readCurrent() {
   const token = ++readToken;
   const tab = await activeTab();
   if (token !== readToken) return;
+  tabSite = /^https?:\/\//.test(tab?.url || "") && !isAnalysisUrl(tab.url) ? siteOf(tab.url) : "";
 
   if (!tab || !isAnalysisUrl(tab.url)) {
     if (/^https?:\/\//.test(tab?.url || "") && !runUrl.value && document.activeElement !== runUrl) runUrl.value = tab.url;
@@ -172,6 +218,9 @@ async function readCurrent() {
 }
 
 function renderCurrent(result) {
+  runTestButton.hidden = Boolean(current);
+  saveButton.hidden = !current;
+  renderHero();
   if (!current) {
     currentCard.hidden = true;
     noAnalysis.hidden = false;
@@ -183,7 +232,7 @@ function renderCurrent(result) {
       currentDetail.textContent = "Chrome blocked access to this tab";
       setStatus("issue", "Blocked");
     } else {
-      currentDetail.textContent = "Run a test, or open a PageSpeed Insights result";
+      currentDetail.textContent = "";
       setStatus("empty", "Idle");
     }
     renderJob();
@@ -221,14 +270,14 @@ function renderCurrent(result) {
   if (document.activeElement !== labelInput && document.activeElement !== notesInput) {
     labelInput.value = saved?.label || "";
     notesInput.value = saved?.notes || "";
-    if (!saved) labelInput.placeholder = sessionsForSite(siteOf(current.testedUrl)).length ? "e.g. After image fixes" : "e.g. Baseline";
+    if (!saved) labelInput.placeholder = sessionsForPage(current.testedUrl).length ? "e.g. After image fixes" : "e.g. Baseline";
   }
   saveButton.textContent = saved ? "Update label & notes" : "Save session";
   reportCurrentButton.hidden = !saved;
   $("#discard").hidden = saved || current.via !== "api";
 
   // A run started from another tool can take this PSI analysis.
-  const open = saved ? [] : sessionsForSite(siteOf(current.testedUrl)).filter((session) => !sourcesOf(session).includes("psi"));
+  const open = saved ? [] : sessionsForPage(current.testedUrl).filter((session) => !sourcesOf(session).includes("psi"));
   targetField.hidden = open.length === 0;
   if (open.length && document.activeElement !== targetSelect) {
     const chosen = targetSelect.value;
@@ -251,6 +300,12 @@ function toolChips(session) {
     const suffix = forms.length === 1 ? ` ${forms[0] === "mobile" ? "M" : "D"}` : "";
     return el("span", { className: "tool-chip", title: PacenoteSources.get(tool).label }, PacenoteSources.get(tool).short + suffix);
   }), field ? el("span", { className: "tool-chip", title: "Real-visitor data from the Chrome UX Report" }, "Visitors") : null];
+}
+
+// Runs of the same page (origin + path), the only ones that compare.
+function sessionsForPage(url) {
+  const key = pageOf(url);
+  return sessions.filter((session) => pageOf(session.testedUrl) === key);
 }
 
 function scheduleRefresh(delay = 400) {
@@ -288,9 +343,9 @@ async function saveCurrent() {
   await loadSessions();
   site = siteOf(session.testedUrl);
   if (!existing && !host) {
-    // Default comparison: the site's first run against the one just saved.
-    const siteSessions = sessionsForSite(site);
-    const baseline = siteSessions[siteSessions.length - 1];
+    // Default comparison: the page's first run against the one just saved.
+    const pageSessions = sessionsForPage(session.testedUrl);
+    const baseline = pageSessions[pageSessions.length - 1];
     selected = baseline && baseline.id !== session.id ? [baseline.id, session.id] : [session.id];
   }
   renderAll();
@@ -379,9 +434,14 @@ async function withField(session) {
 function renderBackup(info) {
   backupNote.hidden = !info;
   if (!info) return;
-  backupNote.textContent = info.error
-    ? `Automatic backup failed (${info.error}). Use Export to keep a copy.`
-    : `Backed up automatically to Downloads/${info.file} · ${formatDate(info.at)}`;
+  backupNote.dataset.state = info.error ? "error" : "";
+  if (info.error) {
+    backupNote.textContent = `Automatic backup failed ${formatDate(info.failedAt || info.at)} (${info.error}). Use Export (↓) to keep a copy.` +
+      (info.file && info.at ? ` Last good backup: ${formatDate(info.at)}.` : "");
+    return;
+  }
+  backupNote.textContent = `Backed up automatically to Downloads/${info.file} · ${formatDate(info.at)}` +
+    (info.screenshotsLeftOut ? " · without page screenshots (too large for an automatic file); Export keeps them." : "");
 }
 
 // ---------- History ----------
@@ -409,18 +469,22 @@ function renderHistory() {
   const rows = sessionsForSite(site);
   selected = selected.filter((id) => rows.some((session) => session.id === id));
   historyEmpty.hidden = rows.length > 0;
+  historyList.hidden = rows.length === 0;
   historyDetail.textContent = rows.length
-    ? `${rows.length} run${rows.length === 1 ? "" : "s"} of ${site} · tick two to compare`
-    : "Tick two sessions to compare them";
+    ? `${rows.length} run${rows.length === 1 ? "" : "s"} · tick two of one page to compare`
+    : "tick two to compare";
+  const multiplePages = new Set(rows.map((session) => pageOf(session.testedUrl))).size > 1;
 
   historyList.replaceChildren(
-    ...rows.map((session, index) => {
+    ...rows.map((session) => {
       const isSelected = selected.includes(session.id);
       const checkbox = el("input", {
         type: "checkbox",
+        className: "tick",
         checked: isSelected,
         "aria-label": `Select ${session.label || "run"} from ${runTime(session)}`
       });
+      checkbox.dataset.id = session.id;
       checkbox.addEventListener("change", () => toggleSelected(session.id, checkbox.checked));
 
       const perf = PacenoteCompare.FORM_ORDER.filter((key) => session.forms[key]).map((key) =>
@@ -428,47 +492,49 @@ function renderHistory() {
       );
 
       const open = session.psiUrl
-        ? el("button", { className: "icon-button", type: "button", title: "Open in PageSpeed Insights", "aria-label": "Open in PageSpeed Insights" },
+        ? el("button", { className: "icon-btn", type: "button", title: "Open in PageSpeed Insights", "aria-label": "Open in PageSpeed Insights" },
           icon('<path d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4" />'))
         : null;
       open?.addEventListener("click", () => chrome.tabs.create({ url: session.psiUrl }));
 
-      const pdf = el("button", { className: "icon-button", type: "button", title: "PDF of this run", "aria-label": "PDF report of this run" },
+      const pdf = el("button", { className: "icon-btn", type: "button", title: "PDF of this run", "aria-label": "PDF report of this run" },
         icon('<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5M9 13h6M9 17h4" />'));
       pdf.addEventListener("click", () => openReport([session.id]));
 
-      const remove = el("button", { className: "icon-button danger", type: "button", title: "Delete", "aria-label": "Delete this run" },
+      const remove = el("button", { className: "icon-btn danger", type: "button", title: "Delete", "aria-label": "Delete this run" },
         icon('<path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3" />'));
       remove.addEventListener("click", () => confirmDelete(remove, session));
 
       return el(
         "li",
-        {
-          className: "session glass",
-          dataset: { selected: String(isSelected) },
-          style: `animation-delay: ${Math.min(index, 8) * 30}ms`
-        },
+        { className: "row session", dataset: { selected: String(isSelected), id: session.id } },
         checkbox,
         el(
-          "div",
-          { className: "session-text" },
-          el("b", {}, session.label || "Untitled run"),
-          el("small", {}, runTime(session) + (session.notes ? ` · ${session.notes}` : "")),
-          el("div", { className: "session-scores" }, perf, toolChips(session))
+          "span",
+          { className: "row-main" },
+          el("span", { className: "row-title" }, session.label || "Untitled run"),
+          el("span", { className: "row-sub" },
+            [multiplePages ? pathOf(session.testedUrl) : "", runTime(session), session.notes || ""].filter(Boolean).join(" · ")),
+          el("span", { className: "session-scores" }, perf, toolChips(session))
         ),
-        el("div", { className: "session-actions" }, open, pdf, remove)
+        el("span", { className: "session-actions" }, open, pdf, remove)
       );
     })
   );
 }
 
+// Ticking updates the rows in place, so the focused checkbox keeps focus.
 function toggleSelected(id, on) {
   selected = selected.filter((candidate) => candidate !== id);
   if (on) {
     selected.push(id);
     if (selected.length > 2) selected.shift();
   }
-  renderHistory();
+  for (const box of historyList.querySelectorAll("input.tick")) {
+    const isSelected = selected.includes(box.dataset.id);
+    box.checked = isSelected;
+    box.closest("li").dataset.selected = String(isSelected);
+  }
   renderCompare();
 }
 
@@ -488,17 +554,6 @@ function confirmDelete(button, session) {
 }
 
 // ---------- Comparison ----------
-
-function positionPill(tab, animate) {
-  if (!tab || !tab.offsetWidth) return;
-  if (!animate) tabPill.style.transition = "none";
-  tabPill.style.transform = `translateX(${tab.offsetLeft - 3}px)`;
-  tabPill.style.width = `${tab.offsetWidth}px`;
-  if (!animate) {
-    void tabPill.offsetWidth;
-    tabPill.style.transition = "";
-  }
-}
 
 function deltaChip(text, trend) {
   return el("span", { className: "delta", dataset: { trend } }, text);
@@ -537,6 +592,21 @@ function renderCompare() {
     return;
   }
   const [before, after] = orderPair(chosen[0], chosen[1]);
+  if (pageOf(before.testedUrl) !== pageOf(after.testedUrl)) {
+    // "/" and "/pricing" are different pages; a diff between them means nothing.
+    reportButton.disabled = true;
+    compareSection.hidden = false;
+    compareDetail.textContent = "different pages";
+    formTabs.forEach((tab) => {
+      tab.hidden = true;
+    });
+    compareCard.replaceChildren(
+      el("p", { className: "empty warn-note" },
+        el("strong", {}, "These runs tested different pages"),
+        el("span", {}, `${pathOf(before.testedUrl)} and ${pathOf(after.testedUrl)} cannot be compared. Tick two runs of the same page.`))
+    );
+    return;
+  }
   const forms = formsOf(before, after);
   if (!forms.length) {
     compareSection.hidden = true;
@@ -548,9 +618,8 @@ function renderCompare() {
 
   formTabs.forEach((tab) => {
     tab.hidden = !forms.includes(tab.dataset.form);
-    tab.setAttribute("aria-selected", String(tab.dataset.form === form));
+    tab.setAttribute("aria-pressed", String(tab.dataset.form === form));
   });
-  requestAnimationFrame(() => positionPill(formTabs.find((tab) => tab.dataset.form === form), false));
 
   const was = combinedForm(before, form);
   const now = combinedForm(after, form);
@@ -617,6 +686,9 @@ function renderCompare() {
       : null,
     extraTables,
     issueGroup("Fixed", "good", diff.fixed.map(withCategory), (audit) => (audit.display ? `was ${audit.display}` : ""), true),
+    diff.noLongerReported.length
+      ? issueGroup("No longer reported", "none", diff.noLongerReported.map(withCategory), (audit) => `not counted as fixed · ${audit.reason}`)
+      : null,
     issueGroup("New issues", "poor", diff.regressed.map(withCategory), (audit) => audit.display || ""),
     issueGroup("Still open", "average", diff.remaining.map(withCategory), (audit) => audit.display || "")
   ].flat().filter(Boolean));
@@ -625,7 +697,6 @@ function renderCompare() {
 formTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
     form = tab.dataset.form;
-    positionPill(tab, true);
     renderCompare();
   });
 });
@@ -635,13 +706,13 @@ formTabs.forEach((tab) => {
 function renderImportButtons() {
   importButtons.replaceChildren(
     ...PacenoteSources.importable.flatMap((tool) => {
-      const button = el("button", { className: "button button-secondary", type: "button" }, tool.importLabel);
+      const button = el("button", { className: "btn", type: "button" }, tool.importLabel);
       button.addEventListener("click", () => {
         pendingTool = tool;
         toolFile.accept = tool.accept || "";
         toolFile.click();
       });
-      return [button, el("p", { className: "import-hint" }, tool.importHint)];
+      return [button, el("span", { className: "row-sub" }, `Merges an export into a run of the same page. ${tool.importHint}.`)];
     })
   );
 }
@@ -675,7 +746,8 @@ function renderPending(fresh) {
   const { tool, snapshot } = pending;
   const info = PacenoteSources.get(tool);
   const formKey = pendingForm.value;
-  const siteRuns = sessionsForSite(siteOf(snapshot.testedUrl));
+  // Only runs of the same page can take this test.
+  const siteRuns = sessionsForPage(snapshot.testedUrl);
   const holder = siteRuns.find((session) => holdsTest(session, tool, snapshot.testId));
 
   pendingCard.hidden = false;
@@ -696,8 +768,13 @@ function renderPending(fresh) {
         el("small", {}, key)
       ))
   );
-  pendingNote.hidden = !holder;
-  pendingNote.textContent = holder ? `This test is already in “${holder.label || "Untitled run"}”. Saving replaces it there.` : "";
+  const otherPages = sessionsForSite(siteOf(snapshot.testedUrl)).length - siteRuns.length;
+  pendingNote.hidden = !holder && !otherPages;
+  pendingNote.textContent = holder
+    ? `This test is already in “${holder.label || "Untitled run"}”. Saving replaces it there.`
+    : otherPages
+      ? `Only runs of ${pathOf(snapshot.testedUrl)} are offered: runs of other pages of ${siteOf(snapshot.testedUrl)} measure something else.`
+      : "";
 
   const chosen = pendingTarget.value;
   pendingTarget.replaceChildren(
@@ -725,6 +802,19 @@ async function savePending() {
   const formKey = pendingForm.value;
   const stored = { ...snapshot, form: formKey };
   const target = sessions.find((session) => session.id === pendingTarget.value);
+  if (target && pageOf(target.testedUrl) !== pageOf(snapshot.testedUrl)) {
+    showToast("That run tested a different page");
+    return;
+  }
+  const holder = sessions.find((other) => holdsTest(other, tool, snapshot.testId));
+  const saveButtonEl = $("#pending-save");
+  if (!target && holder && saveButtonEl.dataset.armed !== "true") {
+    saveButtonEl.dataset.armed = "true";
+    showToast(`This test is in “${holder.label || "Untitled run"}”. Click again to move it to a new run.`);
+    setTimeout(() => delete saveButtonEl.dataset.armed, 4000);
+    return;
+  }
+  delete saveButtonEl.dataset.armed;
   let session;
   if (target) {
     const kept = Object.fromEntries(
@@ -732,8 +822,13 @@ async function savePending() {
     );
     session = { ...target, sources: { ...target.sources, [tool]: { ...kept, [formKey]: stored } } };
   } else {
+    // A unique id: importing the same test again as a new run must never
+    // overwrite the run that already holds it.
+    const baseId = `${tool}-${snapshot.testId || "run"}`;
+    let id = baseId;
+    if (sessions.some((other) => other.id === id)) id = `${baseId}-${Date.now().toString(36)}`;
     session = {
-      id: `${tool}-${snapshot.testId || Date.now()}`,
+      id,
       testedUrl: snapshot.testedUrl,
       forms: {},
       sources: { [tool]: { [formKey]: stored } },
@@ -742,7 +837,6 @@ async function savePending() {
       capturedAt: Date.now()
     };
   }
-  const saveButtonEl = $("#pending-save");
   saveButtonEl.disabled = true;
   try {
     // Moving a re-imported test to another run: drop it from where it was.
@@ -812,20 +906,164 @@ $("#export").addEventListener("click", async () => {
 });
 
 $("#import").addEventListener("click", () => $("#import-file").click());
+// ---------- History import: only what the UI can render ----------
+// An imported file is untrusted. Each run is rebuilt from the fields the
+// panel and the report read; anything else is dropped, and a run without the
+// shape they need is skipped, so one bad entry cannot break the History list.
+
+const isObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const text = (value, max = 2000) => (typeof value === "string" ? value.slice(0, max) : "");
+const numberOrNull = (value) => (Number.isFinite(value) ? value : null);
+
+function cleanMetrics(raw) {
+  if (!isObject(raw)) return {};
+  const out = {};
+  for (const [key, metric] of Object.entries(raw)) {
+    if (!isObject(metric)) continue;
+    out[text(key, 40)] = {
+      ...metric,
+      title: text(metric.title, 200),
+      value: numberOrNull(metric.value),
+      display: text(metric.display, 80),
+      score: numberOrNull(metric.score)
+    };
+  }
+  return out;
+}
+
+function cleanAudits(raw) {
+  if (!isObject(raw)) return {};
+  const out = {};
+  for (const [id, audit] of Object.entries(raw)) {
+    if (!isObject(audit) || typeof audit.title !== "string" || !Number.isFinite(audit.score)) continue;
+    out[text(id, 200)] = {
+      ...audit,
+      title: text(audit.title, 300),
+      category: text(audit.category, 60),
+      display: text(audit.display, 200),
+      description: text(audit.description, 2000),
+      items: Array.isArray(audit.items) ? audit.items.filter((item) => typeof item === "string").slice(0, 20) : []
+    };
+  }
+  return out;
+}
+
+function cleanForm(raw) {
+  if (!isObject(raw) || !isObject(raw.categories) || !isObject(raw.categories.performance)) return null;
+  const categories = {};
+  for (const [key, category] of Object.entries(raw.categories)) {
+    if (!isObject(category)) continue;
+    categories[text(key, 60)] = { title: text(category.title, 100) || key, score: numberOrNull(category.score) };
+  }
+  return {
+    ...raw,
+    fetchTime: Number.isFinite(Date.parse(raw.fetchTime)) ? raw.fetchTime : "",
+    finalUrl: text(raw.finalUrl, 2000),
+    categories,
+    metrics: cleanMetrics(raw.metrics),
+    audits: cleanAudits(raw.audits),
+    screenshot: typeof raw.screenshot === "string" && /^data:image\/(png|jpeg|webp|gif);base64,/.test(raw.screenshot) ? raw.screenshot : "",
+    runWarnings: Array.isArray(raw.runWarnings) ? raw.runWarnings.filter((item) => typeof item === "string").slice(0, 4) : []
+  };
+}
+
+function cleanToolSnapshot(raw) {
+  if (!isObject(raw) || !isObject(raw.metrics)) return null;
+  return {
+    ...raw,
+    testId: text(raw.testId, 200),
+    testedUrl: text(raw.testedUrl, 2000),
+    fetchTime: Number.isFinite(Date.parse(raw.fetchTime)) ? raw.fetchTime : "",
+    browser: text(raw.browser, 80),
+    metrics: cleanMetrics(raw.metrics),
+    checks: Array.isArray(raw.checks)
+      ? raw.checks.filter((check) => isObject(check) && typeof check.id === "string" && typeof check.title === "string" && Number.isFinite(check.score))
+      : [],
+    requests: Array.isArray(raw.requests) ? raw.requests.filter(isObject) : []
+  };
+}
+
+function cleanSession(raw) {
+  if (!isObject(raw) || typeof raw.id !== "string" || !raw.id || raw.id.length > 200) return null;
+  let url;
+  try {
+    url = new URL(raw.testedUrl);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  if (raw.forms !== undefined && !isObject(raw.forms)) return null;
+
+  const forms = {};
+  for (const device of PacenoteCompare.FORM_ORDER) {
+    if (raw.forms?.[device] === undefined) continue;
+    const form = cleanForm(raw.forms[device]);
+    if (!form) return null;
+    forms[device] = form;
+  }
+  const sources = {};
+  for (const [tool, byForm] of Object.entries(isObject(raw.sources) ? raw.sources : {})) {
+    if (!isObject(byForm)) continue;
+    for (const device of PacenoteCompare.FORM_ORDER) {
+      const snapshot = cleanToolSnapshot(byForm[device]);
+      if (snapshot) (sources[text(tool, 40)] ||= {})[device] = snapshot;
+    }
+  }
+  if (!Object.keys(forms).length && !Object.keys(sources).length) return null;
+
+  const field = {};
+  if (isObject(raw.field)) {
+    for (const device of PacenoteCompare.FORM_ORDER) {
+      if (isObject(raw.field[device]) && isObject(raw.field[device].metrics)) {
+        field[device] = { ...raw.field[device], metrics: cleanMetrics(raw.field[device].metrics) };
+      }
+    }
+    if (Object.keys(field).length) field.fetchedAt = text(raw.field.fetchedAt, 40);
+  }
+
+  const session = {
+    id: raw.id,
+    testedUrl: url.href,
+    lighthouseVersion: text(raw.lighthouseVersion, 20),
+    analysisId: text(raw.analysisId, 200),
+    via: text(raw.via, 20),
+    label: text(raw.label, 60),
+    notes: text(raw.notes, 2000),
+    capturedAt: Number.isFinite(raw.capturedAt) ? raw.capturedAt : Date.now(),
+    forms
+  };
+  if (Object.keys(sources).length) session.sources = sources;
+  if (Object.keys(field).length) session.field = field;
+  if (typeof raw.psiUrl === "string" && raw.psiUrl.startsWith("https://pagespeed.web.dev/")) session.psiUrl = raw.psiUrl;
+  return session;
+}
+
 $("#import-file").addEventListener("change", async (event) => {
   const [file] = event.target.files;
   event.target.value = "";
   if (!file) return;
   try {
+    if (file.size > MAX_IMPORT_BYTES) throw new Error("that file is larger than 50 MB");
     const parsed = JSON.parse(await file.text());
-    const incoming = (Array.isArray(parsed) ? parsed : parsed.sessions || []).filter(
-      (session) => session && typeof session.id === "string" && session.forms && typeof session.testedUrl === "string"
-    );
-    if (!incoming.length) throw new Error("no Pacenote sessions in that file");
-    await Promise.all(incoming.map(saveSession));
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.sessions) ? parsed.sessions : [];
+    const incoming = list.map(cleanSession).filter(Boolean);
+    const skipped = list.length - incoming.length;
+    if (!incoming.length) throw new Error("no usable Pacenote sessions in that file");
+
+    // On an id clash the newer run wins; an older copy never overwrites it.
+    const existing = new Map(sessions.map((session) => [session.id, session]));
+    const fresh = incoming.filter((session) => {
+      const mine = existing.get(session.id);
+      return !mine || PacenoteCompare.sessionTime(session) > PacenoteCompare.sessionTime(mine);
+    });
+    const keptMine = incoming.length - fresh.length;
+    await Promise.all(fresh.map(saveSession));
     await loadSessions();
     renderAll();
-    showToast(`Imported ${incoming.length} run${incoming.length === 1 ? "" : "s"}`);
+    const parts = [`Imported ${fresh.length} run${fresh.length === 1 ? "" : "s"}`];
+    if (keptMine) parts.push(`kept ${keptMine} newer run${keptMine === 1 ? "" : "s"} you already had`);
+    if (skipped) parts.push(`skipped ${skipped} unreadable`);
+    showToast(parts.join(" · "));
   } catch (error) {
     showToast(`Import failed: ${error.message}`);
   }
@@ -839,6 +1077,7 @@ function renderAll() {
   renderCompare();
   renderPending(false);
   if (current) renderCurrent({ ok: true });
+  else renderHero();
 }
 
 saveButton.addEventListener("click", saveCurrent);

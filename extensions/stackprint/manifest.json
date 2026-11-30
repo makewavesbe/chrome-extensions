@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Stackprint — Private Technology Inspector",
-  "version": "0.1.1",
+  "name": "Stackprint \u2014 Private Technology Inspector",
+  "version": "0.2.0",
   "minimum_chrome_version": "142",
   "description": "Identify a page's platforms, frameworks, analytics, consent tools, CDNs, fonts, and marketing pixels without sending page data anywhere.",
   "permissions": [
     "activeTab",
-    "contextMenus",
     "scripting",
     "sidePanel",
     "storage"
@@ -19,6 +18,7 @@
     "service_worker": "background.js"
   },
   "action": {
+    "default_popup": "panel.html?surface=popup",
     "default_title": "Open Stackprint",
     "default_icon": {
       "16": "icons/icon16.png",

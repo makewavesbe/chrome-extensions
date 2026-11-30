@@ -17,7 +17,7 @@ const {
   FORM_ORDER,
   FORM_LABEL
 } = PacenoteCompare;
-const { listSessions, getSessions, siteOf } = PacenoteStore;
+const { listSessions, getSessions, siteOf, pageOf, pathOf } = PacenoteStore;
 const tool = PacenoteSources.get;
 
 const root = document.getElementById("report");
@@ -155,6 +155,7 @@ function extraSentence(formKey, was, now) {
     if (before?.metrics?.LCP && m.LCP) {
       const moves = diffExtra(before, snap)
         .filter((metric) => metric.key === "LCP" || metric.key === "TBT")
+        .filter((metric) => metric.trend !== "n/a")
         .map((metric) => metric.trend === "same"
           ? `${metric.title} held at ${metric.after.display}`
           : `${metric.title} went from ${metric.before.display} to ${metric.after.display}`);
@@ -355,7 +356,7 @@ function fieldSentence(formKey, before, after) {
   const was = before?.field?.[formKey];
   const pick = (field, key) => field?.metrics?.[key]?.display;
   if (was?.metrics?.LCP && now.metrics.LCP) {
-    return `Real ${FORM_LABEL[formKey].toLowerCase()} visitors: Largest Contentful Paint went from ${pick(was, "LCP")} to ${pick(now, "LCP")} (Chrome UX Report, 28-day average, so recent fixes show up gradually).`;
+    return `Real ${FORM_LABEL[formKey].toLowerCase()} visitors: Largest Contentful Paint went from ${pick(was, "LCP")} to ${pick(now, "LCP")} (Chrome UX Report, 75th percentile over 28 days, so recent fixes show up gradually).`;
   }
   const verdict = PacenoteField.assessment(now);
   const parts = ["LCP", "INP", "CLS"].filter((key) => now.metrics[key]).map((key) => `${key} ${pick(now, key)}`);
@@ -443,6 +444,18 @@ function formSection(formKey, was, now, before, after) {
         ? el("ul", { className: "fixed-list" }, diff.fixed.map((audit) => fixedRow(audit, now)))
         : el("p", { className: "muted" }, "No issues moved from failing to passing between these runs.")
     );
+    if (diff.noLongerReported.length) {
+      // Not counted as fixed: Lighthouse did not report these at all.
+      const why = diff.versionChanged
+        ? `the Lighthouse version changed (${was.lighthouseVersion} → ${now.lighthouseVersion})`
+        : "they are missing from the later run";
+      blocks.push(
+        el("h3", {}, `No longer reported (${diff.noLongerReported.length})`),
+        el("p", { className: "muted" },
+          `These were failing in the earlier run but do not appear in the later one, so they are not counted as fixed: ${why}. `,
+          diff.noLongerReported.map((audit) => audit.title).join(" · "))
+      );
+    }
     if (diff.regressed.length) {
       blocks.push(
         el("h3", { className: "tone-poor" }, `New issues (${diff.regressed.length})`),
@@ -768,11 +781,18 @@ async function build() {
   }
 
   const [before, after] = chosen.length === 2 ? orderPair(chosen[0], chosen[1]) : [null, chosen[0]];
+  if (before && pageOf(before.testedUrl) !== pageOf(after.testedUrl)) {
+    root.replaceChildren(el("p", { className: "loading" },
+      `These two runs tested different pages (${pathOf(before.testedUrl)} and ${pathOf(after.testedUrl)}), so they cannot be compared. Tick two runs of the same page.`));
+    return;
+  }
   const mode = before ? "compare" : "single";
   const forms = before ? formsOf(before, after) : formKeys(after);
   const site = siteOf(after.testedUrl);
 
-  const all = (await listSessions()).filter((run) => siteOf(run.testedUrl) === site);
+  // The timeline and its trend chart only use runs of this same page.
+  const page = pageOf(after.testedUrl);
+  const all = (await listSessions()).filter((run) => pageOf(run.testedUrl) === page);
   const start = before ? sessionTime(before) : sessionTime(after);
   const end = sessionTime(after);
   const runs = all.filter((run) => sessionTime(run) >= start && sessionTime(run) <= end).sort((a, b) => sessionTime(a) - sessionTime(b));

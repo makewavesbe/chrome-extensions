@@ -43,10 +43,12 @@
     }
   }
 
-  function report() {
+  // force: send even when nothing changed. TabTuck only trusts a tab whose
+  // watcher has reported, and a dirty flag is only cleared by a new report.
+  function report(force = false) {
     revalidate();
     const dirty = changedFields.size > 0;
-    if (dirty === reportedDirty) return;
+    if (dirty === reportedDirty && !force) return;
     reportedDirty = dirty;
     chrome.runtime.sendMessage({ type: "formDirty", dirty }).catch(() => {});
   }
@@ -178,9 +180,23 @@
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") return;
-    report();
+    // Re-send while dirty, so a lost message or a cleared flag is restored
+    // the moment the tab goes into the background.
+    report(reportedDirty);
     scheduleVideoScan();
   });
 
+  // A page restored from the back/forward cache keeps its typed input but
+  // the newer page may have reported clean in the meantime.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    report(true);
+    reportedVideo = null;
+    scheduleVideoScan();
+  });
+
+  // First report of this document: marks the tab as checked and replaces any
+  // flag left by the previous document in this tab.
+  report(true);
   reportVideoPresence();
 })();

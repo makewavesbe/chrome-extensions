@@ -51,14 +51,21 @@
       .sort(byImpact);
   }
 
+  function earliest(forms) {
+    const times = forms.map((form) => Date.parse(form?.fetchTime)).filter(Number.isFinite);
+    return times.length ? Math.min(...times) : null;
+  }
+
+  // When a run happened: its own PageSpeed run. An older WebPageTest export
+  // merged into a run must not move the run back in time, so imported tools
+  // only date a run that has no PageSpeed data at all.
   function sessionTime(session) {
-    const times = [
-      ...Object.values(session?.forms || {}),
-      ...Object.values(session?.sources || {}).flatMap((forms) => Object.values(forms || {}))
-    ]
-      .map((form) => Date.parse(form?.fetchTime))
-      .filter(Number.isFinite);
-    return times.length ? Math.min(...times) : session?.capturedAt || 0;
+    const psi = earliest(Object.values(session?.forms || {}));
+    if (psi !== null) return psi;
+    const tools = earliest(
+      Object.values(session?.sources || {}).flatMap((forms) => Object.values(forms || {}))
+    );
+    return tools ?? session?.capturedAt ?? 0;
   }
 
   function orderPair(a, b) {
@@ -122,6 +129,7 @@
 
     const first = extras[tools[0]];
     return {
+      lighthouseVersion: psi ? session.lighthouseVersion || "" : "",
       fetchTime: psi?.fetchTime || first.fetchTime,
       finalUrl: psi?.finalUrl || first.testedUrl,
       categories: psi?.categories || {},
@@ -165,8 +173,29 @@
     return form.audits?.[id] || form.covered?.[id];
   }
 
+  // A check folded into a failing Lighthouse audit is diffed through that
+  // audit, so it is skipped here — but only while PSI still fails on it. When
+  // one run lists the check on its own (PSI passes there, the tool still
+  // flags it), the check itself is diffed so it cannot read as fixed.
   function handledByPsi(id, before, after) {
-    return Boolean(before.covered?.[id] || after.covered?.[id]) && comparable("psi", before, after);
+    if (!comparable("psi", before, after)) return false;
+    if (!before.covered?.[id] && !after.covered?.[id]) return false;
+    return !before.audits?.[id] && !after.audits?.[id];
+  }
+
+  // Lighthouse audits that another tool still flags on its own in this run.
+  function stillFlagged(form) {
+    return new Set(
+      Object.values(form.audits || {})
+        .filter((audit) => audit.source && audit.source !== "psi" && audit.lighthouse && isFailing(audit))
+        .map((audit) => audit.lighthouse)
+    );
+  }
+
+  function trendOf(was, now, threshold) {
+    if (!Number.isFinite(was) || !Number.isFinite(now)) return { delta: null, trend: "n/a" };
+    const delta = now - was;
+    return { delta, trend: Math.abs(delta) < threshold ? "same" : delta < 0 ? "better" : "worse" };
   }
 
   function diffForm(before, after) {
@@ -189,23 +218,27 @@
       .map((acronym) => {
         const was = before.metrics[acronym];
         const now = after.metrics[acronym];
-        const delta = now.value - was.value;
         // Every Lighthouse lab metric is lower-is-better. Ignore noise below
-        // 1% so an unchanged CLS of 0 doesn't read as a change.
-        const threshold = Math.max(Math.abs(was.value) * 0.01, acronym === "CLS" ? 0.001 : 1);
+        // 1% so an unchanged CLS of 0 doesn't read as a change. A metric
+        // without a number on either side has no trend.
+        const threshold = Math.max(Math.abs(was.value) * 0.01 || 0, acronym === "CLS" ? 0.001 : 1);
         return {
           acronym,
           title: now.title,
           before: was,
           after: now,
-          delta,
-          trend: Math.abs(delta) < threshold ? "same" : delta < 0 ? "better" : "worse"
+          ...trendOf(was.value, now.value, threshold)
         };
       });
 
     const fixed = [];
     const remaining = [];
     const regressed = [];
+    const noLongerReported = [];
+    const versionChanged = Boolean(
+      before.lighthouseVersion && after.lighthouseVersion && before.lighthouseVersion !== after.lighthouseVersion
+    );
+    const flaggedElsewhere = stillFlagged(after);
     const ids = new Set([
       ...Object.keys(before.audits || {}),
       ...Object.keys(after.audits || {}),
@@ -217,7 +250,22 @@
       const was = auditOf(before, id);
       const now = auditOf(after, id);
       if (isFailing(was) && !isFailing(now)) {
-        fixed.push({ id, ...was, nowTitle: now?.title || "", resolvedAs: now ? "passing" : "no longer flagged" });
+        if (!now && toolOf(id) === "psi") {
+          // Lighthouse keeps passing audits, so an absent one was not shown
+          // to pass: it was dropped, renamed or not applicable this time.
+          noLongerReported.push({
+            id,
+            ...was,
+            reason: versionChanged
+              ? `Lighthouse ${before.lighthouseVersion} → ${after.lighthouseVersion}`
+              : "not in the later run"
+          });
+        } else if (now && flaggedElsewhere.has(id)) {
+          // PSI passes it but another tool still flags it; that check is
+          // listed under still open instead.
+        } else {
+          fixed.push({ id, ...was, nowTitle: now?.title || "", resolvedAs: now ? "passing" : "no longer flagged" });
+        }
       } else if (isFailing(was) && isFailing(now)) {
         remaining.push({ id, ...now, before: was });
       } else if (!isFailing(was) && isFailing(now)) {
@@ -230,7 +278,9 @@
       metrics,
       fixed: fixed.sort(byImpact),
       remaining: remaining.sort(byImpact),
-      regressed: regressed.sort(byImpact)
+      regressed: regressed.sort(byImpact),
+      noLongerReported: noLongerReported.sort(byImpact),
+      versionChanged
     };
   }
 
@@ -252,22 +302,21 @@
       .map((key) => {
         const was = before.metrics[key];
         const now = after.metrics[key];
-        const delta = now.value - was.value;
         const floor = now.unit === "unitless" ? 0.001 : now.unit === "count" ? 1 : now.unit === "bytes" ? 1024 : 1;
-        const threshold = Math.max(Math.abs(was.value) * 0.01, floor);
+        const threshold = Math.max(Math.abs(was.value) * 0.01 || 0, floor);
         return {
           key,
           title: now.title,
           unit: now.unit,
           before: was,
           after: now,
-          delta,
-          trend: Math.abs(delta) < threshold ? "same" : delta < 0 ? "better" : "worse"
+          ...trendOf(was.value, now.value, threshold)
         };
       });
   }
 
   function valueDelta(metric) {
+    if (metric.trend === "n/a") return "n/a";
     if (metric.trend === "same") return "no change";
     return `${metric.delta < 0 ? "−" : "+"}${formatValue(metric.unit, metric.delta)}`;
   }
@@ -284,6 +333,7 @@
   }
 
   function metricDelta(metric) {
+    if (metric.trend === "n/a") return "n/a";
     if (metric.trend === "same") return "no change";
     const sign = metric.delta < 0 ? "−" : "+";
     if (metric.acronym === "CLS") return `${sign}${Math.abs(metric.delta).toFixed(3)}`;
@@ -305,7 +355,7 @@
       }
     }
     const lcp = diff.metrics.find((metric) => metric.acronym === "LCP");
-    if (lcp && lcp.trend !== "same") {
+    if (lcp && lcp.trend !== "same" && lcp.trend !== "n/a") {
       parts.push(
         `Largest Contentful Paint went from ${lcp.before.display} to ${lcp.after.display}.`
       );

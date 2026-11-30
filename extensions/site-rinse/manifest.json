@@ -1,13 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "SiteRinse — Selective Site Reset",
-  "version": "0.2.3",
+  "name": "SiteRinse \u2014 Selective Site Reset",
+  "version": "0.3.0",
   "minimum_chrome_version": "142",
   "description": "Inspects and selectively clears cookies, storage, caches, and service workers for the current site only.",
   "permissions": [
     "activeTab",
     "browsingData",
-    "contextMenus",
     "scripting",
     "sidePanel",
     "storage"
@@ -22,7 +21,8 @@
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
-    }
+    },
+    "default_popup": "popup.html?surface=popup"
   },
   "side_panel": {
     "default_path": "popup.html?surface=panel"
