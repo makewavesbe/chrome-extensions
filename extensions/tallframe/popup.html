@@ -34,13 +34,16 @@
       </header>
 
       <section class="sheet capture" aria-label="Capture">
-        <button class="miniature" id="miniature" type="button" disabled aria-label="Page miniature">
-          <span class="mini-frames" id="mini-frames"></span>
-          <img id="result-image" alt="" hidden />
-        </button>
+        <div class="mini-box" id="mini-box">
+          <button class="miniature" id="miniature" type="button" disabled aria-label="Page miniature">
+            <span class="mini-frames" id="mini-frames"></span>
+            <img id="result-image" alt="" hidden />
+          </button>
+        </div>
         <div class="capture-text">
           <p class="capture-status" id="status" role="status" aria-live="polite">Reading page</p>
           <p class="hint" id="detail">Nothing leaves this browser.</p>
+          <p class="hint" id="tall-hint" hidden>This page is very tall: scroll the miniature to see all of it.</p>
         </div>
       </section>
 

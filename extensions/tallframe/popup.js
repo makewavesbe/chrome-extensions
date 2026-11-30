@@ -22,6 +22,7 @@ let tab = null;
 let metrics = null;
 let outputUrl = "";
 let capturing = false;
+let stopRequested = false;
 let readRun = 0;
 
 // The sheet says one thing at a time: a status line and a grey line under it.
@@ -59,15 +60,62 @@ function showError(title, hint = "") {
 // A box with the page's real aspect ratio, one segment per frame. Each
 // segment shows its captured frame as it arrives; afterwards the stitched
 // image replaces them.
-const MINI_WIDTH = 96;
-const MINI_MAX_HEIGHT = 280;
+// The miniature always shows the whole page at its real aspect ratio,
+// scaled to the room under the hero (never wider than 40% of the sheet).
+// Only a page so tall that it would be narrower than 44px keeps 44px and
+// scrolls inside its box.
+const MINI_MIN_WIDTH = 44;
+const POPUP_MAX_HEIGHT = 600;
+const miniBox = document.getElementById("mini-box");
+const tallHint = document.getElementById("tall-hint");
+
+function miniatureRoom() {
+  const panel = document.documentElement.dataset.surface === "panel";
+  const shell = document.querySelector(".shell");
+  const sheet = document.querySelector(".capture");
+  const bar = document.querySelector(".bar");
+  // A popup grows to fit its content up to 600px, so plan for 600 and fall
+  // back to the height Chrome really gave it when that is less.
+  const pageHeight = panel ? window.innerHeight : popupCap || POPUP_MAX_HEIGHT;
+  const sheetTop = sheet.getBoundingClientRect().top + shell.scrollTop;
+  const sheetPadding = 26;
+  const below = 8 + bar.offsetHeight + 12;
+  const height = Math.max(120, Math.floor(pageHeight - sheetTop - sheetPadding - below));
+  const width = Math.floor((sheet.clientWidth || 356) * 0.4);
+  return { width, height };
+}
+
+let popupCap = 0;
+let capTimer = 0;
 
 function sizeMiniature(width, height) {
+  lastSize = [width, height];
+  applyMiniatureSize(width, height);
+  if (document.documentElement.dataset.surface === "panel") return;
+  clearTimeout(capTimer);
+  capTimer = setTimeout(() => {
+    const overflowing = document.documentElement.scrollHeight > window.innerHeight + 2;
+    if (overflowing && window.innerHeight < POPUP_MAX_HEIGHT && popupCap !== window.innerHeight) {
+      popupCap = window.innerHeight;
+      applyMiniatureSize(width, height);
+    }
+  }, 300);
+}
+
+function applyMiniatureSize(width, height) {
   const ratio = height / Math.max(1, width);
-  const full = Math.round(MINI_WIDTH * ratio);
-  miniature.style.setProperty("--mini-h", `${Math.max(40, Math.min(full, MINI_MAX_HEIGHT))}px`);
-  miniFrames.style.height = `${Math.max(40, full)}px`;
-  miniature.classList.toggle("is-capped", full > MINI_MAX_HEIGHT);
+  const room = miniatureRoom();
+  let miniWidth = Math.min(room.width, room.height / ratio);
+  const scrolls = miniWidth < MINI_MIN_WIDTH;
+  if (scrolls) miniWidth = MINI_MIN_WIDTH;
+  const miniHeight = Math.round(miniWidth * ratio);
+  miniature.style.width = `${Math.round(miniWidth)}px`;
+  miniature.style.height = `${miniHeight}px`;
+  miniFrames.style.height = `${miniHeight}px`;
+  miniBox.style.width = `${Math.round(miniWidth) + (scrolls ? 10 : 0)}px`;
+  miniBox.style.height = `${scrolls ? room.height : miniHeight}px`;
+  miniBox.classList.toggle("is-scrolling", scrolls);
+  tallHint.hidden = !scrolls;
 }
 
 // captured: [{ url, scrollY }], viewport and total heights in page px.
@@ -97,6 +145,7 @@ function resetMiniature() {
   resultImage.hidden = true;
   miniFrames.hidden = false;
   miniature.disabled = true;
+  tallHint.hidden = true;
   miniature.setAttribute("aria-label", "Page miniature");
 }
 
@@ -253,6 +302,20 @@ async function readPage() {
 
     pageHeight.textContent = `${metrics.height.toLocaleString()} px`;
     const frames = frameTotal(metrics.height, metrics.viewportHeight);
+    // Refuse a page that cannot fit one PNG now, not after a long warm-up.
+    try {
+      assertOutputFits(
+        Math.round(metrics.viewportWidth * metrics.devicePixelRatio),
+        Math.round(metrics.height * metrics.devicePixelRatio)
+      );
+    } catch (error) {
+      renderFrames(frames, 0);
+      sizeMiniature(metrics.viewportWidth, metrics.height);
+      renderMiniature(metrics.height, metrics.viewportHeight, [], frames);
+      metrics.tooLarge = true;
+      setStatus("issue", "This page is too large for one PNG.", "Zoom out or capture it in sections.");
+      return;
+    }
     renderFrames(frames, 0);
     sizeMiniature(metrics.viewportWidth, metrics.height);
     renderMiniature(metrics.height, metrics.viewportHeight, [], frames);
@@ -278,8 +341,18 @@ async function preparePage(scrollX, scrollY) {
       // Kept on the element so a later open can put the page back.
       style.dataset.scrollX = String(originalX);
       style.dataset.scrollY = String(originalY);
+      // Transitions and animations end at once while capturing, so a
+      // scroll-reveal or fade is never caught half-way in a frame.
       style.textContent = `
         html { scroll-behavior: auto !important; }
+        *, *::before, *::after {
+          transition-duration: 0s !important;
+          transition-delay: 0s !important;
+          animation-duration: 0.001s !important;
+          animation-delay: 0s !important;
+          animation-iteration-count: 1 !important;
+          scroll-behavior: auto !important;
+        }
         [data-tallframe-fixed="hidden"] { visibility: hidden !important; }
       `;
       document.documentElement.append(style);
@@ -329,6 +402,32 @@ async function positionPage(y, hideFixed) {
     }
   });
   return result;
+}
+
+// Runs in the page after a scroll: two animation frames, then the images in
+// view that are still loading (at most about 1.5 s).
+function settleInPage(capMs) {
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  return frame().then(frame).then(() => {
+    const pending = [...document.images].filter((image) => {
+      if (image.complete) return false;
+      const rect = image.getBoundingClientRect();
+      return rect.bottom > 0 && rect.top < window.innerHeight && rect.width > 0;
+    });
+    if (!pending.length) return 0;
+    const loads = pending.map((image) => new Promise((resolve) => {
+      image.addEventListener("load", resolve, { once: true });
+      image.addEventListener("error", resolve, { once: true });
+    }));
+    return Promise.race([
+      Promise.all(loads),
+      new Promise((resolve) => setTimeout(resolve, capMs))
+    ]).then(() => pending.length);
+  });
+}
+
+async function settlePage() {
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: settleInPage, args: [1500] });
 }
 
 async function restorePage() {
@@ -424,13 +523,19 @@ async function assertStillOnTab() {
   }
 }
 
+function assertNotStopped() {
+  if (stopRequested) throw new CaptureError("Capture stopped.", "Nothing was saved; the page is put back as it was.");
+}
+
 async function capturePage() {
-  if (!tab || !metrics || metrics.innerScroller || capturing) return;
+  if (!tab || !metrics || metrics.innerScroller || metrics.tooLarge || capturing) return;
   capturing = true;
+  stopRequested = false;
   releaseOutput();
-  captureButton.disabled = true;
+  captureButton.textContent = "Stop";
+  captureButton.disabled = false;
   sizeMiniature(metrics.viewportWidth, metrics.height);
-  setStatus("busy", "Capturing", "Leave the tab alone while it scrolls.");
+  setStatus("busy", "Preparing the page", "Scrolling through once so lazy images and reveal effects load.");
 
   // The background puts the page back if this popup closes mid-capture.
   let port = null;
@@ -455,14 +560,39 @@ async function capturePage() {
   try {
     await assertStillOnTab();
     await preparePage(metrics.scrollX, metrics.scrollY);
+
+    // Warm-up: scroll top to bottom once without capturing, so lazy images
+    // load and scroll-triggered reveals have fired, then back to the top.
+    let warm = await positionPage(0, false);
+    for (let step = 0; step < MAX_FRAMES; step += 1) {
+      assertNotStopped();
+      const bottom = Math.max(0, warm.totalHeight - warm.viewportHeight);
+      if (warm.scrollY >= bottom - 1) break;
+      warm = await positionPage(Math.min(warm.scrollY + warm.viewportHeight, bottom), false);
+      await delay(250);
+      await assertStillOnTab();
+      setStatus("busy", "Preparing the page", `Step ${step + 2} of ${frameTotal(warm.totalHeight, warm.viewportHeight)}. Scrolling through once so lazy images and reveal effects load.`);
+    }
+    warm = await positionPage(0, false);
     await delay(SETTLE_MS);
+    await settlePage();
+    // Lazy content can change the height: show the new frame count first.
+    total = frameTotal(warm.totalHeight, warm.viewportHeight);
+    pageHeight.textContent = `${warm.totalHeight.toLocaleString()} px`;
+    renderFrames(total, 0);
+    sizeMiniature(warm.viewportWidth, warm.totalHeight);
+    renderMiniature(warm.totalHeight, warm.viewportHeight, [], total);
+    setStatus("busy", "Capturing", "Leave the tab alone while it scrolls.");
 
     // Positions are worked out per frame from the current scroll height, so
     // a page that grows or shrinks while it scrolls is still covered.
     let targetY = 0;
     for (let index = 0; index < MAX_FRAMES; index += 1) {
+      assertNotStopped();
       latestMetrics = await positionPage(targetY, index > 0);
       await delay(SETTLE_MS);
+      await settlePage();
+      assertNotStopped();
       await assertStillOnTab();
       const url = await chrome.tabs.captureVisibleTab(tab.windowId, {
         format: "png"
@@ -526,10 +656,19 @@ async function capturePage() {
       // The background was already gone; restorePage above did the work.
     }
     capturing = false;
+    captureButton.textContent = "Capture full page";
   }
 }
 
-captureButton.addEventListener("click", capturePage);
+captureButton.addEventListener("click", () => {
+  if (capturing) {
+    stopRequested = true;
+    captureButton.disabled = true;
+    setStatus("busy", "Stopping");
+    return;
+  }
+  capturePage();
+});
 
 // The full image opens in a background tab first and is brought forward once
 // it has loaded: bringing it forward closes a popup, and the blob URL dies
@@ -592,6 +731,14 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
 });
 
 window.addEventListener("pagehide", releaseOutput);
+
+// The popup or side panel can change height; refit the miniature.
+let lastSize = null;
+window.addEventListener("resize", () => {
+  if (!lastSize) return;
+  if (window.innerHeight > popupCap) popupCap = 0;
+  sizeMiniature(...lastSize);
+});
 
 readPage();
 
