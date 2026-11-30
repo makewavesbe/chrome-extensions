@@ -281,7 +281,7 @@ async function readCurrent() {
   tabUrl = pageTab ? tab.url : "";
 
   if (!tab || !isAnalysisUrl(tab.url)) {
-    if (/^https?:\/\//.test(tab?.url || "") && !runUrl.value && document.activeElement !== runUrl) runUrl.value = tab.url;
+    followRunUrl(tab?.url || "");
     const stored = await chrome.storage.local.get([KEYS.pending, KEYS.job]);
     if (token !== readToken) return;
     job = stored[KEYS.job] || null;
@@ -453,9 +453,53 @@ function renderJob() {
   if (running) {
     runStatus.textContent = `Testing ${PacenoteStore.siteOf(job.url)} on mobile and desktop… usually under a minute. You can close this panel.`;
     setStatus("busy", "Testing…");
-  } else if (job?.state === "error") {
-    runStatus.textContent = job.error;
   }
+  runStatus.hidden = !running;
+  renderTestError();
+}
+
+// The URL field follows the page in view, unless the user typed in it since
+// the last page change.
+let runUrlPage = "";
+let runUrlTyped = false;
+runUrl.addEventListener("input", () => {
+  runUrlTyped = true;
+});
+
+function followRunUrl(url) {
+  if (!/^https?:\/\//.test(url)) return;
+  const changed = pageOf(url) !== runUrlPage;
+  if (changed) {
+    runUrlPage = pageOf(url);
+    runUrlTyped = false;
+    pageChanged();
+  }
+  if (!runUrlTyped && document.activeElement !== runUrl) runUrl.value = url;
+}
+
+// ---------- Test errors: always visible, tied to the page ----------
+const testError = $("#test-error");
+const testErrorText = $("#test-error-text");
+const testErrorSettings = $("#test-error-settings");
+let dismissedJobAt = 0;
+
+function renderTestError() {
+  const failed = job?.state === "error" && job.startedAt !== dismissedJobAt;
+  testError.hidden = !failed;
+  if (!failed) return;
+  testErrorText.textContent = `The test of ${pathOf(job.url) || job.url} failed: ${job.error}`;
+  // A missing or refused key, or a used-up quota, is fixed in Settings.
+  testErrorSettings.hidden = !/api key|quota|\bkey\b/i.test(job.error || "");
+  setStatus("issue", "Test failed");
+}
+
+testErrorSettings.addEventListener("click", () => openSettings());
+
+// Leaving a page clears its test error and closes Details and More.
+function pageChanged() {
+  if (job?.state === "error") dismissedJobAt = job.startedAt;
+  testError.hidden = true;
+  if (!detailsView.hidden || !moreView.hidden) showHome();
 }
 
 // Run test tests the URL field when it is on screen, else the home page.
@@ -471,8 +515,8 @@ async function runTest() {
     return;
   }
   if (!apiKey) {
-    openSettings();
-    showToast("Add your free Google API key first");
+    job = { url: url.href, startedAt: Date.now(), state: "error", error: "Pacenote needs your free Google API key to run tests." };
+    renderJob();
     return;
   }
   job = { url: url.href, startedAt: Date.now(), state: "running" };
@@ -507,6 +551,12 @@ function showView(view) {
 }
 
 function showMore(tabId = "tab-history") {
+  // History opens on the site of the page in view when it has runs.
+  const viewSite = current?.testedUrl ? siteOf(current.testedUrl) : tabSite;
+  if (viewSite && sessions.some((session) => siteOf(session.testedUrl) === viewSite)) {
+    site = viewSite;
+    renderSites();
+  }
   showView(moreView);
   selectTab(tabId);
   renderHistory();
@@ -516,6 +566,17 @@ function showHome() {
   showView(homeView);
   renderHome();
 }
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || openedMenu || event.defaultPrevented) return;
+  if (!detailsView.hidden) {
+    showHome();
+    issueToggle.focus();
+  } else if (!moreView.hidden) {
+    showHome();
+    moreToggle.focus();
+  }
+});
 
 function showDetails() {
   showView(detailsView);
@@ -610,7 +671,7 @@ function renderSites() {
   if (!sites.includes(site)) {
     site = current && sites.includes(siteOf(current.testedUrl))
       ? siteOf(current.testedUrl)
-      : sites[0] || "";
+      : sites.includes(tabSite) ? tabSite : sites[0] || "";
   }
   siteRow.hidden = sites.length < 2;
   siteSelect.replaceChildren(...sites.map((key) => el("option", { value: key, selected: key === site }, key)));
@@ -712,7 +773,11 @@ function toggleSelected(id, on) {
     selected = selected.filter((candidate) => candidate !== id);
   } else if (!selected.includes(id)) {
     const chosen = chosenRuns();
-    if (chosen.length >= 2) {
+    const page = pageOf(sessions.find((session) => session.id === id)?.testedUrl || "");
+    if (chosen.some((session) => pageOf(session.testedUrl) !== page)) {
+      // A run of another page starts a new selection on its own.
+      selected = [];
+    } else if (chosen.length >= 2) {
       const [older] = orderPair(chosen[0], chosen[1]);
       selected = selected.filter((other) => other !== older.id);
     }
@@ -810,10 +875,17 @@ function confirmDelete(button, session) {
     }, 3000);
     return true;
   }
+  // Remember where the row was, so focus can go to the next run's "···".
+  const row = document.querySelector(`li.run-row[data-id="${CSS.escape(session.id)}"] .more`)?.closest("li");
+  const list = row?.parentElement;
+  const index = list ? [...list.children].indexOf(row) : -1;
   deleteSession(session.id).then(async () => {
-    selected = selected.filter((id) => id !== session.id);
+    // Deleting one of the compared pair falls back to the default pair.
+    if (selected.includes(session.id)) selected = [];
     await loadSessions();
     renderAll();
+    const rows = list?.isConnected ? [...list.querySelectorAll(".run-row .more")] : [];
+    (rows[Math.min(index, rows.length - 1)] || moreToggle).focus();
     showToast("Run deleted");
   });
 }
@@ -844,7 +916,18 @@ function renderHome() {
   } else {
     selected = selected.filter((id) => runs.some((session) => session.id === id));
     if (!selected.length) {
-      selected = runs.length >= 2 ? [runs[0].id, runs[runs.length - 1].id] : runs.length ? [runs[0].id] : [];
+      // Default pair: the newest run that has an earlier run to compare
+      // with (same tool on a device), and the first such earlier run; else
+      // simply the first and newest run.
+      let pair = runs.length >= 2 ? [runs[0].id, runs[runs.length - 1].id] : runs.map((run) => run.id);
+      for (let index = runs.length - 1; index > 0; index -= 1) {
+        const first = runs.slice(0, index).find((run) => formsOf(run, runs[index]).length);
+        if (first) {
+          pair = [first.id, runs[index].id];
+          break;
+        }
+      }
+      selected = pair;
     }
   }
   renderSelectionState();
@@ -939,6 +1022,7 @@ function renderPair(before, after, runs) {
   gauges.replaceChildren(gauge(before, form), el("span", { className: "gauge-arrow", "aria-hidden": "true" }, "→"), gauge(after, form));
   if (!forms.length) {
     compareCard.replaceChildren(el("p", { className: "hint pad-y" }, "These two runs share no tool on the same device, so there is nothing to compare."));
+    reportButton.hidden = true;
     summaryRow.hidden = true;
     return;
   }
@@ -983,6 +1067,7 @@ function detailGroup(title, rows, count = rows.length, limit = DETAIL_ROWS) {
     more.addEventListener("click", () => {
       const first = rows[DETAIL_ROWS];
       more.replaceWith(...rows.slice(DETAIL_ROWS));
+      if (!first.hasAttribute("tabindex")) first.tabIndex = -1;
       first.focus();
     });
     list.append(more);
@@ -1385,18 +1470,32 @@ $("#import-file").addEventListener("change", async (event) => {
     const skipped = list.length - incoming.length;
     if (!incoming.length) throw new Error("no usable Pacenote sessions in that file");
 
-    // On an id clash the newer run wins; an older copy never overwrites it.
+    // On an id clash the newer run wins. At the same time, the copy that
+    // holds more wins: more tools, or a note where the other has none.
     const existing = new Map(sessions.map((session) => [session.id, session]));
+    const holds = (session) => sourcesOf(session).length + (session.notes ? 0.5 : 0);
+    let keptNewer = 0;
+    let unchanged = 0;
     const fresh = incoming.filter((session) => {
       const mine = existing.get(session.id);
-      return !mine || PacenoteCompare.sessionTime(session) > PacenoteCompare.sessionTime(mine);
+      if (!mine) return true;
+      const theirs = PacenoteCompare.sessionTime(session);
+      const ours = PacenoteCompare.sessionTime(mine);
+      if (theirs > ours) return true;
+      if (theirs < ours) {
+        keptNewer += 1;
+        return false;
+      }
+      if (holds(session) > holds(mine)) return true;
+      unchanged += 1;
+      return false;
     });
-    const keptMine = incoming.length - fresh.length;
     await Promise.all(fresh.map(saveSession));
     await loadSessions();
     renderAll();
     const parts = [`Imported ${fresh.length} run${fresh.length === 1 ? "" : "s"}`];
-    if (keptMine) parts.push(`kept ${keptMine} newer run${keptMine === 1 ? "" : "s"} you already had`);
+    if (keptNewer) parts.push(`kept your newer copy of ${keptNewer} run${keptNewer === 1 ? "" : "s"}`);
+    if (unchanged) parts.push(`${unchanged} already up to date`);
     if (skipped) parts.push(`skipped ${skipped} unreadable`);
     showToast(parts.join(" · "));
   } catch (error) {
@@ -1425,6 +1524,7 @@ siteSelect.addEventListener("change", () => {
 
 chrome.tabs.onActivated.addListener(() => {
   pickedPage = "";
+  if (!detailsView.hidden) showHome();
   scheduleRefresh();
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {

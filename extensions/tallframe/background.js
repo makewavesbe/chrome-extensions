@@ -14,9 +14,13 @@ function restoreInPage(x, y) {
   if (!style && !marked.length) return false;
   const scrollX = Number.isFinite(x) ? x : Number(style?.dataset.scrollX);
   const scrollY = Number.isFinite(y) ? y : Number(style?.dataset.scrollY);
+  // Scroll back while the capture style still forces instant scrolling, then
+  // remove it, so a site with smooth scrolling does not animate back.
+  if (Number.isFinite(scrollX) && Number.isFinite(scrollY)) {
+    window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+  }
   style?.remove();
   for (const element of marked) delete element.dataset.tallframeFixed;
-  if (Number.isFinite(scrollX) && Number.isFinite(scrollY)) window.scrollTo(scrollX, scrollY);
   return true;
 }
 

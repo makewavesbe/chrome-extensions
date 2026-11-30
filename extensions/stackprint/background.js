@@ -62,22 +62,43 @@ async function releaseAllRecordedOrigins() {
 chrome.runtime.onStartup.addListener(releaseAllRecordedOrigins);
 chrome.runtime.onInstalled.addListener(releaseAllRecordedOrigins);
 
+// Origins a connected page is still using, by port.
+const heldOrigins = new Map();
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "stackprint-page") return;
-  let borrowed = "";
   port.onMessage.addListener((message) => {
     if (message?.type !== "stackprint-temporary-origin") return;
     const origin = typeof message.origin === "string" ? message.origin : "";
+    const borrowed = heldOrigins.get(port) || "";
     if (borrowed && borrowed !== origin) {
-      // The page released it itself; only the record is left to clear.
-      const released = borrowed;
-      updateTemporaryOrigins((origins) => origins.filter((item) => item !== released));
+      // The page released it itself (or the prompt was refused); only the
+      // record is left to clear.
+      updateTemporaryOrigins((origins) => origins.filter((item) => item !== borrowed));
     }
-    borrowed = origin;
-    if (origin) updateTemporaryOrigins((origins) => [...origins, origin]);
+    if (origin) {
+      heldOrigins.set(port, origin);
+      updateTemporaryOrigins((origins) => [...origins, origin]);
+    } else {
+      heldOrigins.delete(port);
+    }
   });
   port.onDisconnect.addListener(() => {
-    if (borrowed) releaseOrigin(borrowed);
-    borrowed = "";
+    const borrowed = heldOrigins.get(port);
+    heldOrigins.delete(port);
+    if (!borrowed) return;
+    // The record stays: if the page died while Chrome's prompt was still
+    // open, the grant can arrive after this, and onAdded removes it then.
+    chrome.permissions.remove({ origins: [borrowed] }).catch(() => {});
   });
+});
+
+// A grant for a recorded origin that no open Stackprint page holds (its page
+// closed while the prompt was up) is released as soon as it arrives.
+chrome.permissions.onAdded.addListener(async ({ origins = [] }) => {
+  const recorded = await readTemporaryOrigins().catch(() => []);
+  const held = new Set(heldOrigins.values());
+  for (const origin of origins) {
+    if (recorded.includes(origin) && !held.has(origin)) releaseOrigin(origin);
+  }
 });

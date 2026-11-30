@@ -291,7 +291,20 @@ async function scan() {
 
 async function revealHeading(index) {
   if (activeTabId === null) return;
+  const row = scanResult?.headings.find((heading) => heading.index === index);
+  if (!row) return;
   try {
+    // The page may have changed since the scan. Read its headings again the
+    // same way and highlight only if this index is still the same heading.
+    const [{ result: current }] = await chrome.scripting.executeScript({
+      target: { tabId: activeTabId },
+      func: scanPageHeadings
+    });
+    const now = (current || [])[index];
+    if (!now || now.level !== row.level || now.text !== row.text) {
+      showToast("The page changed. Scan it again.");
+      return;
+    }
     const [{ result: found }] = await chrome.scripting.executeScript({
       target: { tabId: activeTabId },
       func: (headingIndex) => {
@@ -339,7 +352,7 @@ async function revealHeading(index) {
     showToast(
       found
         ? "Heading highlighted on the page"
-        : "That heading is no longer on the page"
+        : "The page changed. Scan it again."
     );
   } catch {
     showToast("Could not reveal that heading");

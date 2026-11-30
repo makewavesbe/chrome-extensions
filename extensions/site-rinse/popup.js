@@ -16,10 +16,7 @@ const draftsHint = document.getElementById("drafts-hint");
 const KINDS_STATUS = "of 5 kinds";
 const CONFIRM_STATUS = "press again to confirm";
 const DEFAULT_TICKED = new Set(["localStorage", "cache"]);
-// Second-level labels under which anyone registers a site (co.uk, com.au).
-const PUBLIC_SECOND_LEVELS = new Set([
-  "ac", "co", "com", "edu", "gov", "go", "ltd", "ne", "net", "or", "org", "plc"
-]);
+const TICKS_KEY = "siteRinseTicks";
 // A second click this soon after arming is the same double-click, not a
 // confirmation.
 const ARM_GUARD_MS = 800;
@@ -31,6 +28,14 @@ let armedAt = 0;
 let clearing = false;
 let toastTimer = null;
 let inspectRun = 0;
+// The user's last ticks, remembered across sites and sessions.
+let savedTicks = new Set(DEFAULT_TICKED);
+// True when the tab exists but Chrome hides its address (side panel on a tab
+// where the icon was not clicked), as opposed to a browser page.
+let addressHidden = false;
+// Keyboard: a held key must be released between arming and confirming.
+let keyDown = false;
+let releasedSinceArm = true;
 
 function setStatus(state, label) {
   hero.dataset.state = state;
@@ -73,19 +78,6 @@ function kindsLabel(count) {
   return `${count} kind${count === 1 ? "" : "s"}`;
 }
 
-// Chrome clears cookies for the whole registrable domain. Without the public
-// suffix list this is the common case: the last two labels, or three under a
-// public second level such as co.uk. IP addresses and localhost stay as is.
-function registrableDomain(hostname) {
-  if (!hostname || /^[\d.]+$|^\[|^localhost$/.test(hostname)) return hostname;
-  const labels = hostname.split(".");
-  if (labels.length <= 2) return hostname;
-  const last = labels[labels.length - 1];
-  const second = labels[labels.length - 2];
-  const take = last.length === 2 && PUBLIC_SECOND_LEVELS.has(second) ? 3 : 2;
-  return labels.slice(-take).join(".");
-}
-
 function inputFor(name) {
   return dataTypes.querySelector(`input[name="${name}"]`);
 }
@@ -100,7 +92,9 @@ function updateConsequence() {
   );
   if (!armed) clearButton.textContent = `Clear ${kindsLabel(selected.length)}`;
   if (!origin) {
-    consequence.textContent = "Open a normal website to reset it.";
+    consequence.textContent = addressHidden
+      ? "Click the SiteRinse icon on this tab to inspect it."
+      : "Open a normal website to reset it.";
     return;
   }
   const host = hostOf(origin);
@@ -109,10 +103,14 @@ function updateConsequence() {
     return;
   }
   const parts = [`This clears ${kindsLabel(selected.length)} for ${host}.`];
+  // Logins live in cookies, but many sites keep them in local storage or a
+  // database too, and both can be cleared here.
   if (selected.includes("cookies")) {
     parts.push(
-      `You will be signed out of ${registrableDomain(host)} and its subdomains.`
+      `You will be signed out of ${host}. Chrome clears cookies for the whole domain, so related addresses may be signed out too.`
     );
+  } else if (selected.includes("localStorage") || selected.includes("indexedDB")) {
+    parts.push("A site that keeps its login in this storage will sign you out.");
   } else {
     parts.push("You stay signed in.");
   }
@@ -152,7 +150,7 @@ function setAvailable(name, has) {
   const input = inputFor(name);
   const available = has !== false;
   input.disabled = !available;
-  input.checked = available && DEFAULT_TICKED.has(name);
+  input.checked = available && savedTicks.has(name);
   input.closest(".trow").dataset.empty = String(!available);
 }
 
@@ -190,6 +188,7 @@ async function inspect() {
   if (run !== inspectRun) return;
   tabId = tab && Number.isInteger(tab.id) ? tab.id : null;
   origin = originOf(tab && tab.url);
+  addressHidden = tabId !== null && !tab.url && !tab.pendingUrl;
 
   if (tabId === null || !origin) {
     origin = null;
@@ -197,7 +196,7 @@ async function inspect() {
     setUnreadable("—");
     dataTypes.disabled = true;
     updateConsequence();
-    setStatus("empty", "nothing to clear here");
+    setStatus("empty", addressHidden ? "address not shared" : "nothing to clear here");
     return;
   }
 
@@ -278,6 +277,13 @@ async function inspect() {
 }
 
 dataTypes.addEventListener("change", () => {
+  // Remember the ticks; a kind greyed out on this site keeps its old choice.
+  for (const input of dataTypes.querySelectorAll("input")) {
+    if (input.disabled) continue;
+    if (input.checked) savedTicks.add(input.name);
+    else savedTicks.delete(input.name);
+  }
+  chrome.storage.local.set({ [TICKS_KEY]: [...savedTicks] }).catch(() => {});
   disarm();
   clearButton.disabled = selectedTypes().length === 0;
   updateConsequence();
@@ -286,6 +292,7 @@ dataTypes.addEventListener("change", () => {
 function arm(selected) {
   armed = true;
   armedAt = performance.now();
+  releasedSinceArm = !keyDown;
   warning.hidden = false;
   clearButton.dataset.armed = "true";
   clearButton.textContent = `Clear ${kindsLabel(selected.length)} for ${hostOf(origin)}`;
@@ -301,6 +308,8 @@ clearButton.addEventListener("click", async () => {
     return;
   }
   if (performance.now() - armedAt < ARM_GUARD_MS) return;
+  // A held Enter repeats clicks: the key must go up before it can confirm.
+  if (!releasedSinceArm) return;
 
   // The tab may have navigated since it was inspected: never clear a site
   // other than the one named on the button.
@@ -372,6 +381,8 @@ clearButton.addEventListener("click", async () => {
   reloadButton.hidden = false;
   dataTypes.disabled = true;
   setStatus("ok", `Cleared ${kindsLabel(selected.length)}`);
+  // The focused Clear button is now hidden: keep focus on the next action.
+  reloadButton.focus();
   consequence.textContent = `Cleared ${kindsLabel(selected.length)} for ${hostOf(targetOrigin)}. Reload the page to load it fresh.`;
   draftsHint.hidden = true;
   showToast(
@@ -397,6 +408,23 @@ reloadButton.addEventListener("click", async () => {
 });
 
 document.getElementById("refresh").addEventListener("click", inspect);
+
+clearButton.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  if (event.repeat) {
+    event.preventDefault();
+    return;
+  }
+  keyDown = true;
+});
+clearButton.addEventListener("keyup", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  keyDown = false;
+  releasedSinceArm = true;
+});
+clearButton.addEventListener("blur", () => {
+  keyDown = false;
+});
 
 // Follow the tab in view (the side panel stays open across tab switches and
 // navigations), so the origin on screen is always the one that gets cleared.
@@ -424,7 +452,13 @@ chrome.tabs.onUpdated.addListener((updatedTabId, changeInfo) => {
   }
 });
 
-inspect();
+chrome.storage.local
+  .get(TICKS_KEY)
+  .then((stored) => {
+    if (Array.isArray(stored[TICKS_KEY])) savedTicks = new Set(stored[TICKS_KEY]);
+  })
+  .catch(() => {})
+  .finally(inspect);
 
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === "sidepanel-action-invoked") location.reload();

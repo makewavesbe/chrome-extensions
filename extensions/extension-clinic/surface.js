@@ -28,9 +28,8 @@
       port.onMessage.addListener((message) => {
         if (!Number.isInteger(message?.windowId)) return;
         currentWindowId.then((id) => {
-          if (id !== message.windowId) return;
           try {
-            port.postMessage({ panelHere: true });
+            port.postMessage({ panelHere: id === message.windowId });
           } catch {
             // The popup is already gone.
           }
@@ -87,8 +86,25 @@
     }
     try {
       const port = chrome.runtime.connect({ name: ASK_PORT });
+      // Every open panel of this extension answers yes or no. Once all of
+      // them have said no there is nothing to wait for, so a panel in another
+      // window does not delay this popup.
+      let panels = Infinity;
+      let refusals = 0;
+      chrome.runtime
+        .getContexts?.({ contextTypes: ["SIDE_PANEL"] })
+        .then((contexts) => {
+          panels = contexts.length;
+          if (refusals >= panels) settle(false);
+        })
+        .catch(() => {});
       port.onMessage.addListener((message) => {
-        if (message?.panelHere) settle(true);
+        if (message?.panelHere) {
+          settle(true);
+          return;
+        }
+        refusals += 1;
+        if (refusals >= panels) settle(false);
       });
       port.onDisconnect.addListener(() => {
         void chrome.runtime.lastError;

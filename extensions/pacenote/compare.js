@@ -363,7 +363,9 @@
     const counts = [];
     if (diff.fixed.length) counts.push(`${diff.fixed.length} issue${diff.fixed.length === 1 ? "" : "s"} fixed`);
     if (diff.regressed.length) counts.push(`${diff.regressed.length} new`);
-    counts.push(`${diff.remaining.length + diff.regressed.length} still open`);
+    // "Still open" is only what was already failing; new issues are counted
+    // once, as new. Same definition in the panel and the PDF.
+    counts.push(`${diff.remaining.length} still open`);
     parts.push(`${counts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase()));
     return parts.join(" ");
   }

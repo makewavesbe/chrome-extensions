@@ -21,7 +21,8 @@ const elements = {
   announcer: document.querySelector("#announcer"),
   shell: document.querySelector(".shell"),
   logTable: document.querySelector("#log-panel"),
-  tagLine: document.querySelector("#tag-line")
+  tagLine: document.querySelector("#tag-line"),
+  clearButton: document.querySelector("#clear-button")
 };
 
 const state = {
@@ -66,9 +67,18 @@ function scanPageDataLayers(tagIdSource) {
       return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
     }
     if (typeof value !== "object") return String(value);
+    // Only the ancestors of this value count: an object reached twice
+    // through siblings (items: [item, item]) is shared, not circular.
     if (seen.has(value)) return "[Circular]";
     seen.add(value);
+    try {
+      return serialiseChildren(value, seen, depth);
+    } finally {
+      seen.delete(value);
+    }
+  }
 
+  function serialiseChildren(value, seen, depth) {
     const isArguments =
       Object.prototype.toString.call(value) === "[object Arguments]";
     if (Array.isArray(value) || isArguments) {
@@ -258,7 +268,6 @@ function isKeyEvent(record) {
 // the page when it was scanned have no time Eventloom could know.
 function timeLabel(record) {
   if (record.source !== "live" || !Number.isFinite(record.timestamp)) return "—";
-  if (state.firstLiveAt === null) state.firstLiveAt = record.timestamp;
   const seconds = Math.max(0, record.timestamp - state.firstLiveAt) / 1000;
   return `${seconds < 100 ? seconds.toFixed(1) : Math.round(seconds)} s`;
 }
@@ -517,9 +526,16 @@ function updateTagLine() {
     return;
   }
   elements.tagLine.hidden = false;
-  elements.tagLine.textContent = ids.length
+  const cut = (state.scan.layers || []).filter(
+    (layer) => layer.total > layer.entries.length
+  );
+  const partial = cut.map((layer) =>
+    `Showing the latest ${layer.entries.length} of ${layer.total} entries in ${layer.name}.`
+  );
+  const tags = ids.length
     ? `Tag IDs in this page's scripts: ${ids.join(", ")}.`
     : "No tag IDs in this page's script or frame addresses.";
+  elements.tagLine.textContent = [...partial, tags].join(" ");
 }
 
 function render() {
@@ -622,10 +638,22 @@ function reportLive() {
   }
 }
 
+// While live, Rescan would replace the captured rows with a snapshot, so it
+// waits until capture stops; Clear is only offered while capturing.
+function syncLiveControls() {
+  elements.liveButton.classList.toggle("is-live", state.live);
+  elements.liveButtonLabel.textContent = state.live ? "Stop live" : "Start live";
+  elements.clearButton.hidden = !state.live;
+  const rescanTitle = state.live ? "Stop live capture to rescan" : "Rescan page";
+  elements.refreshButton.title = rescanTitle;
+  elements.refreshButton.setAttribute("aria-label", rescanTitle);
+  if (state.live) elements.refreshButton.disabled = true;
+}
+
 function resetLiveControls() {
   state.live = false;
-  elements.liveButton.classList.remove("is-live");
-  elements.liveButtonLabel.textContent = "Start live";
+  syncLiveControls();
+  elements.refreshButton.disabled = false;
   reportLive();
 }
 
@@ -658,6 +686,9 @@ async function scanPage({ announceResult = false } = {}) {
     state.scan = scan;
     state.records = EventloomAnalyzer.analyzeScan(scan);
     state.firstLiveAt = null;
+    // Snapshot ids repeat across scans; a replaced dataLayer must not reuse
+    // the old rows. Reuse is only for live appends.
+    state.cards.clear();
     updatePageContext(scan.page);
     updateLayerSelect();
     elements.liveButton.disabled = false;
@@ -682,7 +713,7 @@ async function scanPage({ announceResult = false } = {}) {
     }
     render();
   } finally {
-    elements.refreshButton.disabled = false;
+    elements.refreshButton.disabled = state.live;
   }
 }
 
@@ -692,8 +723,7 @@ async function startLive() {
     await executeFiles(["bridge-isolated.js"], "ISOLATED");
     await executeFiles(["bridge-main.js"], "MAIN");
     state.live = true;
-    elements.liveButton.classList.add("is-live");
-    elements.liveButtonLabel.textContent = "Stop live";
+    syncLiveControls();
     reportLive();
     setStatus("", "live");
     announce("Live data layer capture started.");
@@ -829,6 +859,14 @@ function bindEvents() {
     }
   });
   elements.exportButton.addEventListener("click", exportRecords);
+  elements.clearButton.addEventListener("click", () => {
+    state.records = [];
+    state.cards.clear();
+    state.firstLiveAt = null;
+    render();
+    elements.searchInput.focus();
+    announce("Log cleared. New pushes appear as they happen.");
+  });
   elements.timeline.addEventListener("click", (event) => {
     const button = event.target.closest(".copy-button");
     if (button) copyRecord(button.dataset.recordId, button);
@@ -862,6 +900,8 @@ function bindRuntime() {
         "live",
         message.timestamp || Date.now()
       );
+      // The clock starts at the first captured event, whatever tab is shown.
+      if (state.firstLiveAt === null) state.firstLiveAt = record.timestamp;
       state.records.push(record);
       if (state.records.length > 600) state.records.shift();
       updateLayerSelect();
@@ -913,7 +953,11 @@ function bindRuntime() {
       Number.isInteger(message.tabId)
     ) {
       const inspectInvokedTab = async () => {
-        if (state.live && message.tabId !== state.tab?.id) {
+        if (state.live && message.tabId === state.tab?.id) {
+          announce("Live capture continues on this tab.");
+          return;
+        }
+        if (state.live) {
           await stopLive({ quiet: true });
         }
         await scanPage({ announceResult: true });

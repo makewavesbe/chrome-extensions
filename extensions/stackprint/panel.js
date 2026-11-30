@@ -166,10 +166,9 @@
     elements.refresh.textContent = label;
   }
 
+  // The report uses the sheet's words: strong, likely, possible.
   function confidenceLabel(confidence) {
-    if (confidence >= 90) return "Strong";
-    if (confidence >= 75) return "Good";
-    return "Likely";
+    return confidenceWord(confidence) || "strong";
   }
 
   function fontDetections(fontFamilies) {
@@ -452,6 +451,15 @@
     );
   }
 
+  function renderNeedsIcon() {
+    clearReport();
+    state.needsPermission = false;
+    elements.pageHost.textContent = "Current tab";
+    elements.pageHost.title = "";
+    setStatus("Click the icon to scan", "", "permission");
+    showLine("Stackprint cannot see this tab yet. Click the Stackprint icon in the toolbar to scan it.");
+  }
+
   function renderProtected(tab) {
     clearReport();
     state.needsPermission = false;
@@ -541,6 +549,13 @@
     state.needsPermission = false;
     setPrimary("Scan again");
 
+    // Without activeTab or site access Chrome hides the tab's URL: that is a
+    // tab Stackprint may not read yet, not a protected browser page.
+    if (nextTab && Number.isInteger(nextTab.id) && !nextTab.url) {
+      renderNeedsIcon();
+      return;
+    }
+
     if (
       !nextTab ||
       !Number.isInteger(nextTab.id) ||
@@ -586,6 +601,10 @@
 
     const requestedOrigin = state.currentOriginPattern;
     const tab = state.currentTab;
+    // Recorded before the prompt opens: if this page dies while Chrome's
+    // prompt is up and the user then allows, background.js still releases it.
+    state.temporaryOrigin = requestedOrigin;
+    reportTemporaryOrigin();
     // Must stay directly in the click handler (user gesture).
     const request = chrome.permissions.request({
       origins: [requestedOrigin]
@@ -595,14 +614,14 @@
     let accessGranted = false;
     request.then(async (granted) => {
       if (!granted) {
+        state.temporaryOrigin = "";
+        reportTemporaryOrigin();
         renderAccessRequired(tab);
         setStatus("Access not granted", "nothing was scanned", "permission");
         return;
       }
 
       accessGranted = true;
-      state.temporaryOrigin = requestedOrigin;
-      reportTemporaryOrigin();
       const report = await executeScan(tab);
       if (await stillActive(tab.id)) renderReport(report);
       else state.pendingScan = true;
@@ -636,7 +655,7 @@
     ];
     for (const technology of state.report.detections) {
       lines.push(
-        `${technology.category} · ${technology.name} · ${confidenceLabel(technology.confidence)} evidence`
+        `${technology.category} · ${technology.name} · ${confidenceLabel(technology.confidence)} match`
       );
       for (const evidence of technology.evidence) {
         lines.push(`  ${evidence.label}: ${evidence.value}`);

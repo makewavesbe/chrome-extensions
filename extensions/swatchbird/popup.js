@@ -113,7 +113,7 @@ function hintLine(text) {
   return line;
 }
 
-function renderMatches(variables, problem) {
+function renderMatches(variables, problem, more = 0) {
   matches.replaceChildren();
   if (problem) {
     matches.appendChild(hintLine(problem));
@@ -139,6 +139,7 @@ function renderMatches(variables, problem) {
     row.append(code, copy);
     matches.appendChild(row);
   });
+  if (more) matches.appendChild(hintLine(`And ${more} more with the same colour.`));
 }
 
 async function copyText(value) {
@@ -187,15 +188,18 @@ function readRootVariables(targetHex) {
       .toUpperCase()}`;
   }
 
+  // The first 8 matches are listed; the rest are only counted.
   const found = [];
+  let more = 0;
   for (let index = 0; index < rootStyle.length; index += 1) {
     const name = rootStyle[index];
     if (!name.startsWith("--")) continue;
     const value = rootStyle.getPropertyValue(name).trim();
-    if (asHex(value) === targetHex) found.push({ name, value });
-    if (found.length === 8) break;
+    if (asHex(value) !== targetHex) continue;
+    if (found.length < 8) found.push({ name, value });
+    else more += 1;
   }
-  return found;
+  return { found, more };
 }
 
 async function findVariables(hex) {
@@ -207,6 +211,7 @@ async function findVariables(hex) {
     return;
   }
   let result = [];
+  let more = 0;
   let note = "";
   try {
     const [injection] = await chrome.scripting.executeScript({
@@ -214,13 +219,14 @@ async function findVariables(hex) {
       func: readRootVariables,
       args: [hex]
     });
-    result = injection?.result || [];
+    result = injection?.result?.found || [];
+    more = injection?.result?.more || 0;
   } catch {
     note = "Swatchbird cannot read this page. Chrome blocks its own pages, and other tabs need a click on the toolbar icon first.";
   }
   // Ignore an answer that arrives after a newer pick.
   if (run !== matchRun || hex !== current) return;
-  renderMatches(result, note);
+  renderMatches(result, note, more);
 }
 
 function paintHero() {
@@ -228,10 +234,14 @@ function paintHero() {
   const onBlack = contrast(current, "#000000");
   hero.style.setProperty("--ac-ink", current);
   hero.style.setProperty("--on-ac", onBlack >= onWhite ? "#000" : "#fff");
-  whiteRatio.textContent = onWhite.toFixed(2);
-  blackRatio.textContent = onBlack.toFixed(2);
-  goodFor(whiteUse, onWhite);
-  goodFor(blackUse, onBlack);
+  // The verdict is decided from the same rounded figure that is shown, so
+  // "4.50" never reads "Large text only".
+  const shownWhite = Number(onWhite.toFixed(2));
+  const shownBlack = Number(onBlack.toFixed(2));
+  whiteRatio.textContent = shownWhite.toFixed(2);
+  blackRatio.textContent = shownBlack.toFixed(2);
+  goodFor(whiteUse, shownWhite);
+  goodFor(blackUse, shownBlack);
   sampleWhite.style.color = current;
   sampleBlack.style.color = current;
   setStatus("ok", "");
@@ -303,15 +313,22 @@ hexInput.addEventListener("keydown", (event) => {
   }
 });
 
-historyRoot.addEventListener("click", (event) => {
+// Choosing a recent colour moves it to the front of the history; focus
+// stays on that colour's swatch after the row is rebuilt.
+historyRoot.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-hex]");
-  if (button) selectColor(button.dataset.hex, false);
+  if (!button) return;
+  const hex = button.dataset.hex;
+  await selectColor(hex);
+  historyRoot.querySelector(`button[data-hex="${hex}"]`)?.focus();
 });
 
 document.getElementById("clear-history").addEventListener("click", async () => {
   history = [];
   await chrome.storage.local.remove(HISTORY_KEY);
   renderHistory();
+  // Clear disappears with the history; keep focus on a real control.
+  document.getElementById("pick").focus();
   showToast("Colour history cleared");
 });
 
@@ -327,6 +344,12 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
   if (panelWindowId === null || activeInfo.windowId === panelWindowId) {
     findVariables(current);
   }
+});
+// A new page loading in the tab in view has its own variables.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status !== "complete" || !tab.active) return;
+  if (panelWindowId !== null && tab.windowId !== panelWindowId) return;
+  findVariables(current);
 });
 
 async function init() {

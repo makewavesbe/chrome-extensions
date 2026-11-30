@@ -670,9 +670,6 @@ textarea.input {
   font-size: 12.5px;
 }
 
-.drow:focus {
-  outline: none;
-}
 
 .drow-name small {
   display: block;
@@ -759,4 +756,14 @@ textarea.input {
 /* A .mini at a heading is an action, not the quiet count. */
 .title-row > .mini {
   color: var(--text);
+}
+
+.test-error {
+  padding: 2px var(--i);
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+.test-error .mini {
+  margin-left: 6px;
 }

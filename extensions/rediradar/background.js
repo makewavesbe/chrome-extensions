@@ -39,6 +39,7 @@ chrome.webRequest.onBeforeRequest.addListener(
       if (!trace || trace.requestId !== details.requestId || trace.completedAt) {
         return {
           requestId: details.requestId,
+          method: details.method || "GET",
           startedAt: details.timeStamp,
           completedAt: null,
           error: null,

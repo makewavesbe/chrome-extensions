@@ -22,6 +22,7 @@ It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store)
 - The default scan reads only the rendered page (the DOM), so it sees what JavaScript added after load. It makes no network requests.
 - The score is a local rule of thumb, not a Google ranking score. Checks that do not apply (a page without images or `hreflang`) are left out instead of counted against the page. A rendered `noindex` caps the score below 50, a missing title below 70.
 - The technical and external passes only run when you press them. Chrome asks for access to exactly the sites involved, and that access is released after the check.
+- For these passes Page Signals requests the page and its links itself. A link whose address has parameters is only checked when the site answers a header-only request; otherwise it is listed as not checked, so a link that does something when opened is never triggered. The site access borrowed for a pass is given back afterwards, also when you close the popup halfway.
 - Page data is never sent to a separate service.
 
 ## Permissions

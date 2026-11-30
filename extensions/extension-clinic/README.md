@@ -10,9 +10,9 @@ Version 0.3.0 · [Download extension-clinic.zip](https://github.com/makewavesbe/
 
 1. Click the icon. The **Audit** tab lists only the extensions that need a look, grouped under the reason, with what each can reach. **N others look fine** opens the rest.
 2. The word "here" on a row means that extension can read or change the site in your current tab.
-3. When a page misbehaves, open **Find the culprit** on that page and press **Start**. Extension Clinic switches half of your extensions off, reloads the page and asks **Is the page still broken?** Answer **Still broken** or **Works now**; each answer halves the suspects, so 20 extensions take about five steps.
-4. At the end it names the extension and offers **Keep it off** or **Switch everything back on**. If no single extension is the cause, it says so and restores everything.
-5. **Stop and switch everything back on** ends a test at any moment. While a test runs, the toolbar icon shows **TEST**, also after you close the popup or restart Chrome.
+3. When a page misbehaves, open **Find the culprit** on that page and press **Start**. The test belongs to that tab and names it. Extension Clinic switches half of your extensions off, reloads the page and asks **Is the page still broken?** Answer **Still broken** or **Works now**; each answer halves the suspects, so 20 extensions take about five steps.
+4. After each step it checks what Chrome really switched; if an extension would not switch, it stops and offers **Try again** instead of asking. At the end it names the likely extension, with everything else back on and only that one off, and offers **Keep it off** or **Switch everything back on**. If no single extension is the cause, it says so and restores everything.
+5. **Stop and switch everything back on** ends a test at any moment. If an extension cannot be switched back on, **End the test anyway** closes the test and lists what is still off. During a test the switches are locked, so the result stays reliable. While a test runs, the toolbar icon shows **TEST**, also after you close the popup or restart Chrome.
 6. Outside a test, a switch asks **Disable?** first, so a stray click cannot turn an extension off.
 7. The number on the toolbar icon is how many extensions need a look.
 

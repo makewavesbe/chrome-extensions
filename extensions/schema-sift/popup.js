@@ -18,9 +18,10 @@ function extractStructuredData() {
     (Array.isArray(parsed) ? parsed : [parsed]).forEach((doc) => {
       if (doc && Array.isArray(doc["@graph"])) {
         const ctx = doc["@context"];
+        // Each node is kept as the page wrote it; the graph's @context is
+        // carried beside it for validation only.
         doc["@graph"].forEach((node) => {
-          if (node && typeof node === "object" && ctx && !node["@context"]) node["@context"] = ctx;
-          out.entities.push({ format: "JSON-LD", data: node });
+          out.entities.push({ format: "JSON-LD", data: node, graphContext: ctx || null });
         });
       } else {
         out.entities.push({ format: "JSON-LD", data: doc });
@@ -225,12 +226,21 @@ function fillObject(group, obj, path, issues, depth) {
 function propertyItem(key, value, path, issues, depth, flag) {
   const { li, line } = treeItem("");
   line.appendChild(span("key", key));
+  const addFlag = () => {
+    if (!flag) return;
+    const f = span("flag", flag);
+    f.dataset.state = "error";
+    line.appendChild(f);
+  };
   if (value !== null && typeof value === "object") {
     const isArray = Array.isArray(value);
     const label = isArray ? `[${value.length}]` : typeLabel(value) || "{…}";
     line.appendChild(span("val branch-label", label));
     const children = isArray ? value.length : Object.keys(value).length;
-    if (!children && !hasIssueBelow(issues, path)) return li;
+    if (!children && !hasIssueBelow(issues, path)) {
+      addFlag(); // a required property declared as [] is flagged here
+      return li;
+    }
     const open = depth < 1 || hasIssueBelow(issues, path);
     const group = makeBranch(li, line, open);
     if (isArray) {
@@ -243,11 +253,7 @@ function propertyItem(key, value, path, issues, depth, flag) {
   } else {
     line.appendChild(valueSpan(value));
   }
-  if (flag) {
-    const f = span("flag", flag);
-    f.dataset.state = "error";
-    line.appendChild(f);
-  }
+  addFlag();
   return li;
 }
 
@@ -434,6 +440,7 @@ function renderTabs() {
 let extracted = { entities: [], parseErrors: [] };
 let validated = [];
 let selectedIndex = 0;
+let lastSignature = null;
 let pageUrl = "";
 let toastTimer;
 let scanRun = 0;
@@ -491,8 +498,14 @@ function render() {
   // object has no property to name, so it is not counted here).
   let missing = 0;
   validated = extracted.entities.map((entity) => {
-    // Microdata has no @context, so the @context check is JSON-LD only.
-    const result = window.validateEntity(entity.data, true, entity.format);
+    // Microdata has no @context, so the @context check is JSON-LD only. A
+    // @graph node inherits the graph's @context for the check, not for display.
+    const data = entity.data;
+    const checked =
+      entity.graphContext && data && typeof data === "object" && !Array.isArray(data) && !data["@context"]
+        ? { ...data, "@context": entity.graphContext }
+        : data;
+    const result = window.validateEntity(checked, true, entity.format);
     missing += result.issues.filter(
       (issue) => issue.level === "err" && issue.names && issue.names.length
     ).length;
@@ -518,8 +531,12 @@ function render() {
     return;
   }
 
+  // Keep the selected tab across a rescan when the items are the same ones.
+  const signature = validated.map(({ result }) => result.type).join("\n");
+  const keep = signature === lastSignature && selectedIndex < validated.length;
+  lastSignature = signature;
   renderTabs();
-  renderEntity(0);
+  renderEntity(keep ? selectedIndex : 0);
   const anyError =
     extracted.parseErrors.length || validated.some(({ result }) => errorCount(result));
   setStatus(
@@ -534,6 +551,7 @@ function render() {
 function showFailure(sentence, status, label) {
   extracted = { entities: [], parseErrors: [] };
   validated = [];
+  lastSignature = null; // another page: start again at its first item
   document.getElementById("sheet-head").hidden = true;
   const root = document.getElementById("results");
   root.removeAttribute("aria-labelledby");

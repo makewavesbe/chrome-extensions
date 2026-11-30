@@ -508,9 +508,29 @@ async function fetchProbe(url, { method = "HEAD", readText = false } = {}) {
   }
 }
 
+// A link that answers HEAD with 403/405/501 is retried with GET, except when
+// its address has parameters: such a GET can act (unsubscribe, confirm, add to
+// cart with a token), so that link is reported as not checked instead.
 async function probeLink(url) {
   const head = await fetchProbe(url);
   if (![403, 405, 501].includes(head.status)) return head;
+  let hasQuery = false;
+  try {
+    hasQuery = new URL(url).search.length > 1;
+  } catch {
+    hasQuery = true;
+  }
+  if (hasQuery) {
+    return {
+      ...head,
+      status: 0,
+      ok: false,
+      redirected: false,
+      redirectUnresolved: false,
+      skipped: true,
+      error: "Not checked (address has parameters)"
+    };
+  }
   return fetchProbe(url, { method: "GET" });
 }
 
@@ -595,7 +615,8 @@ async function runSiteTechnicalScan(result) {
     mixedContent: result.technical.mixedContent,
     internal: {
       total: allInternalUrls.length,
-      checked: internalResults.length,
+      checked: internalResults.filter((item) => !item.skipped).length,
+      skipped: internalResults.filter((item) => item.skipped).length,
       truncated: allInternalUrls.length > internalResults.length,
       results: internalResults
     },
@@ -608,7 +629,8 @@ async function runExternalTechnicalScan(urls) {
   const results = await mapConcurrent(candidates.urls, 6, probeLink);
   return {
     total: urls.length,
-    checked: results.length,
+    checked: results.filter((item) => !item.skipped).length,
+    skipped: results.filter((item) => item.skipped).length,
     truncated: urls.length > results.length,
     originCount: candidates.origins.length,
     results
@@ -616,6 +638,7 @@ async function runExternalTechnicalScan(urls) {
 }
 
 function remoteResultState(result) {
+  if (result?.skipped) return "info";
   if (result?.redirectUnresolved && !result.error) return "warning";
   if (!result || result.error || !result.status) return "error";
   if (result.status >= 400) return "error";
@@ -1366,9 +1389,11 @@ function remoteIssueSignals(results, scope) {
     (result) =>
       signal({
         label:
-          remoteResultState(result) === "warning"
-            ? `${scope} redirect`
-            : `${scope} response issue`,
+          result.skipped
+            ? `${scope} not checked`
+            : remoteResultState(result) === "warning"
+              ? `${scope} redirect`
+              : `${scope} response issue`,
         value: result.url,
         note: remoteResultValue(result),
         state: remoteResultState(result),
@@ -1392,8 +1417,8 @@ function buildTechnicalGroup(technical, result) {
   const xRobots = technical.page.xRobotsTag.trim();
   const xRobotsNoindex = /\b(?:none|noindex)\b/i.test(xRobots);
   const xRobotsNofollow = /\bnofollow\b/i.test(xRobots);
-  const internalIssues = technical.internal.results.filter(
-    (item) => remoteResultState(item) !== "pass"
+  const internalIssues = technical.internal.results.filter((item) =>
+    ["error", "warning"].includes(remoteResultState(item))
   ).length;
   const items = [
     signal({
@@ -1438,7 +1463,7 @@ function buildTechnicalGroup(technical, result) {
       label: "Internal link responses",
       value: `${technical.internal.checked} checked · ${internalIssues} issue${
         internalIssues === 1 ? "" : "s"
-      }`,
+      }${technical.internal.skipped ? ` · ${technical.internal.skipped} not checked` : ""}`,
       note: technical.internal.truncated
         ? `Limited to ${INTERNAL_LINK_LIMIT} unique URLs for this pass.`
         : "Unique rendered URLs; fragment variants are combined.",
@@ -1546,8 +1571,8 @@ function buildExternalGroup(external, result) {
     };
   }
 
-  const externalIssues = external.results.filter(
-    (item) => remoteResultState(item) !== "pass"
+  const externalIssues = external.results.filter((item) =>
+    ["error", "warning"].includes(remoteResultState(item))
   ).length;
   return {
     key: "external",
@@ -1557,7 +1582,7 @@ function buildExternalGroup(external, result) {
         label: "External link responses",
         value: `${external.checked} checked · ${externalIssues} issue${
           externalIssues === 1 ? "" : "s"
-        }`,
+        }${external.skipped ? ` · ${external.skipped} not checked` : ""}`,
         note: external.truncated
           ? `Limited to ${EXTERNAL_LINK_LIMIT} URLs across ${EXTERNAL_ORIGIN_LIMIT} origins.`
           : `${external.originCount} exact origin permission${
@@ -2039,7 +2064,7 @@ function resetAuditUi() {
   externalResult = null;
   technicalBar.dataset.state = "idle";
   technicalVerdict.textContent = "Ready";
-  technicalStatus.textContent = "Current site only";
+  technicalStatus.textContent = "Requests this page and its internal links";
   technicalSummaryButton.disabled = true;
   externalBar.dataset.state = "idle";
   externalVerdict.textContent = "Ready";
@@ -2050,6 +2075,41 @@ function resetAuditUi() {
   runExternalButton.title = "Run external link pass";
   runTechnicalButton.disabled = true;
   runExternalButton.disabled = true;
+}
+
+// ---------- Borrowed site access ----------
+// The background releases what a pass borrowed if this page closes before
+// the pass's own `finally` runs (Chrome closes a popup on blur). Origins are
+// reported before the request, cleared when released or refused.
+let accessPort = null;
+const borrowedOrigins = { technical: [], external: [] };
+
+function reportBorrowed(key, origins) {
+  borrowedOrigins[key] = origins;
+  try {
+    if (!accessPort) {
+      accessPort = chrome.runtime.connect({ name: "page-signals-access" });
+      accessPort.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError;
+        accessPort = null;
+        // A restarted service worker forgot the record; tell it again.
+        if (borrowedOrigins.technical.length || borrowedOrigins.external.length) {
+          setTimeout(() => {
+            reportBorrowed("technical", borrowedOrigins.technical);
+            reportBorrowed("external", borrowedOrigins.external);
+          }, 500);
+        }
+      });
+    }
+    accessPort.postMessage({ type: "page-signals-borrowed", key, origins });
+  } catch {
+    accessPort = null;
+  }
+}
+
+async function releaseBorrowed(key, origins) {
+  await chrome.permissions.remove({ origins }).catch(() => {});
+  reportBorrowed(key, []);
 }
 
 async function runTechnicalPass() {
@@ -2068,12 +2128,20 @@ async function runTechnicalPass() {
     "Requesting site access…"
   );
 
-  // The permission request must be invoked in the button's user-gesture stack.
+  // The permission request must be invoked in the button's user-gesture stack;
+  // reporting the origin first is synchronous and keeps it there.
+  reportBorrowed("technical", [pattern]);
   const permissionRequest = chrome.permissions.request({
     origins: [pattern]
   });
   const granted = await permissionRequest.catch(() => false);
+  if (granted && (runToken !== technicalRunToken || scanResult !== sourceResult)) {
+    // The page was rescanned while the prompt was open: this run is stale.
+    await releaseBorrowed("technical", [pattern]);
+    return;
+  }
   if (!granted) {
+    reportBorrowed("technical", []);
     if (runToken === technicalRunToken) {
       if (technicalResult) {
         updateTechnicalVerdict(technicalResult);
@@ -2128,7 +2196,7 @@ async function runTechnicalPass() {
       showToast("Could not complete the technical pass");
     }
   } finally {
-    await chrome.permissions.remove({ origins: [pattern] }).catch(() => {});
+    await releaseBorrowed("technical", [pattern]);
     if (runToken === technicalRunToken) {
       if (completedMessage) {
         updateTechnicalVerdict(technicalResult);
@@ -2159,11 +2227,17 @@ async function runExternalPass() {
   );
 
   // No asynchronous prerequisite may move this outside the click gesture.
+  reportBorrowed("external", candidates.origins);
   const permissionRequest = chrome.permissions.request({
     origins: candidates.origins
   });
   const granted = await permissionRequest.catch(() => false);
+  if (granted && (runToken !== externalRunToken || scanResult !== sourceResult)) {
+    await releaseBorrowed("external", candidates.origins);
+    return;
+  }
   if (!granted) {
+    reportBorrowed("external", []);
     if (runToken === externalRunToken) {
       updateExternalVerdict(externalResult);
       showToast("External site access was not granted");
@@ -2211,9 +2285,7 @@ async function runExternalPass() {
       showToast("Could not check external links");
     }
   } finally {
-    await chrome.permissions
-      .remove({ origins: candidates.origins })
-      .catch(() => {});
+    await releaseBorrowed("external", candidates.origins);
     if (runToken === externalRunToken) {
       if (completedMessage) updateExternalVerdict(externalResult);
       setAuditButtonsDisabled(false);
@@ -2396,7 +2468,9 @@ async function onPageChanged(tabId) {
 }
 
 chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type === "page-signals-refresh") {
+  if (message?.type === "sidepanel-action-invoked") {
+    // The toolbar icon was clicked with this panel open: that click is what
+    // gives Page Signals access to the tab, so read it again.
     scheduleScan();
   } else if (message?.type === "page-signals-page-changed") {
     onPageChanged(message.tabId);

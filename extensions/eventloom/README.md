@@ -11,8 +11,8 @@ Version 0.2.0 · [Download eventloom.zip](https://github.com/makewavesbe/chrome-
 1. Open the page you want to check and click the Eventloom icon. Every event already in the `dataLayer` is listed as a log: time, event name and layer, one line each. The top card shows how many there are, with one tick per event (commerce and consent events are the tall ones).
 2. Use the **All / Problems / Commerce / Consent** tabs, the search field or the layer menu to narrow the log.
 3. Click an event to see its data under it. A problem is written on the event's line and again on the key it concerns; a required key that is absent is shown as an empty slot marked "missing".
-4. Press the pin button first so Eventloom stays open, then **Start live** and click around the site. New `dataLayer.push()` calls arrive at the bottom of the log, and events you opened stay open. **Stop live** ends the capture.
-5. The download button saves the log as a JSON file on your computer. The round arrow rescans the page.
+4. Press the pin button first so Eventloom stays open, then **Start live** and click around the site. New `dataLayer.push()` calls arrive at the bottom of the log, and events you opened stay open. **Clear** empties the log while live, so you can isolate what one click sends. **Stop live** ends the capture.
+5. The download button saves the log as a JSON file on your computer. The round arrow rescans the page; it is switched off while a live capture runs. A page with more than 500 entries shows the latest 500 and says so.
 6. After you navigate to another page, click the icon again: Chrome withdraws access on navigation.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.

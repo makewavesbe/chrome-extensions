@@ -10,7 +10,7 @@ Version 0.3.0 · [Download site-rinse.zip](https://github.com/makewavesbe/chrome
 
 1. Click the icon on the site you want to reset. The table lists what that site has stored, with the amount per kind.
 2. Tick what to remove. Databases and cache storage start unticked, because web apps keep unsynced drafts there. A kind the site does not have is greyed out.
-3. The sentence under the table says what will happen, for example that you stay signed in, or that you will be signed out when Cookies is ticked.
+3. The sentence under the table says what will happen: that you will be signed out when Cookies is ticked, that a site keeping its login in storage will sign you out when storage or databases are ticked, or that you stay signed in. Your ticks are remembered for next time.
 4. Press **Clear N kinds**. The button turns red and names the site; press it again to confirm. Changing a tick box, the tab or the site cancels the confirmation.
 5. Chrome clears cookies for the whole domain, including its subdomains.
 

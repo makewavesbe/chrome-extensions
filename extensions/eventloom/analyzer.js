@@ -123,7 +123,16 @@
   // exist and does not.
   function ecommerceProblems(entry, name) {
     const ecommerce = ecommercePayload(entry);
-    if (!ecommerce) return [];
+    if (!ecommerce) {
+      // A GA4 ecommerce event with nothing to report on.
+      if (!ecommerceEvents.has(name.toLowerCase())) return [];
+      return [{
+        path: Array.isArray(entry) ? ["2"] : ["ecommerce"],
+        short: "no ecommerce data",
+        message: `${name} has no ecommerce data`,
+        missing: true
+      }];
+    }
     // Custom event names still carry real ecommerce data when the payload
     // has an ecommerce object or items; gtag params without them do not.
     const carriesEcommerce =

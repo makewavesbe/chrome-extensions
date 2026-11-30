@@ -60,26 +60,43 @@ function withLock(name, task) {
   return run;
 }
 
+// Unsaved input is tracked per frame ({ tabId: { frameId: true } }): an
+// embedded form's "dirty" must not be cancelled by the page's own "clean".
+// A tab is dirty while any of its frames is.
+async function getDirtyFrames() {
+  const { dirtyFrames = {} } = await chrome.storage.session.get("dirtyFrames");
+  return dirtyFrames;
+}
+
 async function getDirtyTabs() {
-  const { dirtyTabs = {} } = await chrome.storage.session.get("dirtyTabs");
+  const dirtyFrames = await getDirtyFrames();
+  const dirtyTabs = {};
+  for (const [tabId, frames] of Object.entries(dirtyFrames)) {
+    if (frames && Object.keys(frames).length) dirtyTabs[tabId] = true;
+  }
   return dirtyTabs;
 }
 
-function setDirty(tabId, dirty) {
-  return withLock("dirtyTabs", async () => {
-    const dirtyTabs = await getDirtyTabs();
-    if (dirty) dirtyTabs[tabId] = true;
-    else delete dirtyTabs[tabId];
-    await chrome.storage.session.set({ dirtyTabs });
+// newPage: the top frame loaded a new document, so every frame's old flag
+// goes before this report is applied.
+function setDirty(tabId, dirty, frameId = 0, { newPage = false } = {}) {
+  return withLock("dirtyFrames", async () => {
+    const dirtyFrames = await getDirtyFrames();
+    const frames = newPage ? {} : { ...(dirtyFrames[tabId] || {}) };
+    if (dirty) frames[frameId] = true;
+    else delete frames[frameId];
+    if (Object.keys(frames).length) dirtyFrames[tabId] = frames;
+    else delete dirtyFrames[tabId];
+    await chrome.storage.session.set({ dirtyFrames });
   });
 }
 
 function forgetDirtyTab(tabId) {
-  return withLock("dirtyTabs", async () => {
-    const dirtyTabs = await getDirtyTabs();
-    if (!(tabId in dirtyTabs)) return;
-    delete dirtyTabs[tabId];
-    await chrome.storage.session.set({ dirtyTabs });
+  return withLock("dirtyFrames", async () => {
+    const dirtyFrames = await getDirtyFrames();
+    if (!(tabId in dirtyFrames)) return;
+    delete dirtyFrames[tabId];
+    await chrome.storage.session.set({ dirtyFrames });
   });
 }
 
@@ -114,20 +131,31 @@ async function getVideoTabs() {
   const videoTabs = {};
   for (const [key, value] of Object.entries(stored)) {
     if (!key.startsWith(VIDEO_STATE_PREFIX) || !value) continue;
-    const tabId = Number(key.slice(VIDEO_STATE_PREFIX.length));
+    // Keys are "<prefix><tabId>:<frameId>" (older ones "<prefix><tabId>").
+    const tabId = Number(key.slice(VIDEO_STATE_PREFIX.length).split(":")[0]);
     if (Number.isInteger(tabId)) videoTabs[tabId] = true;
   }
   return videoTabs;
 }
 
-async function setVideo(tabId, hasVideo) {
-  const key = `${VIDEO_STATE_PREFIX}${tabId}`;
+async function videoKeysFor(tabId) {
+  const stored = await chrome.storage.session.get(null);
+  const prefix = `${VIDEO_STATE_PREFIX}${tabId}`;
+  return Object.keys(stored).filter(
+    (key) => key === prefix || key.startsWith(`${prefix}:`)
+  );
+}
+
+async function setVideo(tabId, hasVideo, frameId = 0, { newPage = false } = {}) {
+  if (newPage) await forgetVideoTab(tabId);
+  const key = `${VIDEO_STATE_PREFIX}${tabId}:${frameId}`;
   if (hasVideo) await chrome.storage.session.set({ [key]: true });
   else await chrome.storage.session.remove(key);
 }
 
 async function forgetVideoTab(tabId) {
-  await chrome.storage.session.remove(`${VIDEO_STATE_PREFIX}${tabId}`);
+  const keys = await videoKeysFor(tabId);
+  if (keys.length) await chrome.storage.session.remove(keys);
 }
 
 async function sleepSurfaceReadyAt(tabId) {
@@ -307,12 +335,25 @@ function originalUrlForTab(tab) {
     : tab?.url || "";
 }
 
-function isAllowlisted(url, allowlist) {
+// The never-sleep entry that covers this address ("example.com" also covers
+// app.example.com), or "".
+function allowRuleFor(url, allowlist) {
   const host = normalizeDomain(hostOf(url));
-  return allowlist.some(
-    (domain) => host === domain || host.endsWith(`.${domain}`)
+  if (!host) return "";
+  return (
+    allowlist.find((domain) => host === domain) ||
+    allowlist.find((domain) => host.endsWith(`.${domain}`)) ||
+    ""
   );
 }
+
+function isAllowlisted(url, allowlist) {
+  return Boolean(allowRuleFor(url, allowlist));
+}
+
+// Pages where forms.js never runs (a PDF, a restricted site) stay in this
+// state; the panel offers "Sleep anyway" for them, one tab at a time.
+const NOT_CHECKED = "Not checked yet · reload this tab";
 
 function protectionReason(
   tab,
@@ -333,7 +374,7 @@ function protectionReason(
   if (settings.protectAudio && tab.audible) return "Playing audio";
   if (settings.protectVideo && videoTabs[tab.id]) return "Video in progress";
   if (dirtyTabs[tab.id]) return "Unsaved form changes";
-  if (!checkedTabs[tab.id]) return "Not checked yet · reload this tab";
+  if (!checkedTabs[tab.id]) return NOT_CHECKED;
   if (isAllowlisted(tab.url, settings.allowlist)) return "Kept awake for this site";
   return "";
 }
@@ -377,7 +418,7 @@ async function parkTab(tab) {
   try {
     await setSleepSurfaceReady(tab.id, false);
     await chrome.tabs.update(tab.id, { url: buildSleepUrl(tab, key) });
-    await Promise.all([setDirty(tab.id, false), setVideo(tab.id, false)]);
+    await Promise.all([forgetDirtyTab(tab.id), forgetVideoTab(tab.id)]);
     return true;
   } catch {
     await Promise.all([
@@ -523,8 +564,9 @@ async function wakeTab(tabId, activate = true) {
 }
 
 // One tab from the panel's list: same safeguards as automatic sleep, read
-// fresh at the moment of the click.
-async function sleepOneTab(tabId) {
+// fresh at the moment of the click. force only skips the "not checked yet"
+// guard, after a deliberate "Sleep anyway" on that one row.
+async function sleepOneTab(tabId, { force = false } = {}) {
   const [tab, settings, dirtyTabs, videoTabs, checkedTabs] = await Promise.all([
     chrome.tabs.get(tabId),
     getSettings(),
@@ -540,7 +582,9 @@ async function sleepOneTab(tabId) {
     checkedTabs,
     { allowActive: true }
   );
-  if (reason) return { slept: false, reason };
+  if (reason && !(force && reason === NOT_CHECKED)) {
+    return { slept: false, reason };
+  }
   const slept = await parkTab(tab);
   await refreshBadge();
   return { slept, reason: slept ? "" : "Chrome could not park this tab" };
@@ -712,6 +756,7 @@ async function buildSnapshot() {
       sleeping,
       deep: sleeping && Boolean(tab.discarded),
       canSleep: !sleeping && !reason,
+      notChecked: reason === NOT_CHECKED,
       note: REASON_WORDS[reason] ?? (reason ? reason.toLowerCase() : ""),
     };
   };
@@ -766,6 +811,14 @@ async function buildSnapshot() {
             originalUrlForTab(current),
             settings.allowlist
           ),
+          // A broader entry (example.com for app.example.com) that this
+          // switch cannot remove; "" when the site's own entry or none.
+          allowRule: (() => {
+            const rule = allowRuleFor(originalUrlForTab(current), settings.allowlist);
+            return rule && rule !== normalizeDomain(hostOf(originalUrlForTab(current)))
+              ? rule
+              : "";
+          })(),
           canSleep: !currentReason,
           reason: currentReason,
         }
@@ -969,6 +1022,30 @@ chrome.tabs.onReplaced.addListener(async (addedTabId, removedTabId) => {
   ]);
 });
 
+// Shortcuts and the right-click menu have no panel to show a result in:
+// for three seconds the toolbar title says why, and the badge shows "!".
+let flashTimer = null;
+async function flashReason(reason) {
+  clearTimeout(flashTimer);
+  await chrome.action.setBadgeBackgroundColor({ color: "#b86e00" });
+  await chrome.action.setBadgeText({ text: "!" });
+  await chrome.action.setTitle({ title: `TabTuck · ${reason}` });
+  flashTimer = setTimeout(() => {
+    refreshBadge().catch(() => {});
+  }, 3000);
+}
+
+async function sleepCurrentWithFeedback(tabId) {
+  const result = await sleepCurrentTab(tabId);
+  if (!result.slept) await flashReason(`This tab cannot sleep: ${result.reason}`);
+}
+
+async function sleepOthersWithFeedback(windowId) {
+  const tabs = await chrome.tabs.query({ windowId });
+  const count = await sleepTabs(tabs);
+  if (!count) await flashReason("No other tabs were ready to sleep");
+}
+
 chrome.commands.onCommand.addListener(async (command) => {
   const [tab] = await chrome.tabs.query({
     active: true,
@@ -977,20 +1054,18 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (!tab) return;
 
   if (command === "sleep-current") {
-    await sleepCurrentTab(tab.id);
+    await sleepCurrentWithFeedback(tab.id);
   } else if (command === "sleep-others") {
-    const tabs = await chrome.tabs.query({ windowId: tab.windowId });
-    await sleepTabs(tabs);
+    await sleepOthersWithFeedback(tab.windowId);
   }
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab?.id) return;
   if (info.menuItemId === "sleep-current") {
-    await sleepCurrentTab(tab.id);
+    await sleepCurrentWithFeedback(tab.id);
   } else if (info.menuItemId === "sleep-others") {
-    const tabs = await chrome.tabs.query({ windowId: tab.windowId });
-    await sleepTabs(tabs);
+    await sleepOthersWithFeedback(tab.windowId);
   } else if (info.menuItemId === "keep-site-awake") {
     if (tab.incognito) return;
     await setSiteAllowed(originalUrlForTab(tab), true);
@@ -1001,15 +1076,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     if (message.type === "formDirty") {
       if (sender.tab?.id) {
-        await setDirty(sender.tab.id, Boolean(message.dirty));
-        await markTabChecked(sender.tab.id);
+        const frameId = Number.isInteger(sender.frameId) ? sender.frameId : 0;
+        const newPage = frameId === 0 && message.initial === true;
+        if (newPage) await forgetVideoTab(sender.tab.id);
+        await setDirty(sender.tab.id, Boolean(message.dirty), frameId, { newPage });
+        if (frameId === 0) await markTabChecked(sender.tab.id);
       }
       return { ok: true };
     }
 
     if (message.type === "videoState") {
       if (sender.tab?.id) {
-        await setVideo(sender.tab.id, Boolean(message.hasVideo));
+        const frameId = Number.isInteger(sender.frameId) ? sender.frameId : 0;
+        await setVideo(sender.tab.id, Boolean(message.hasVideo), frameId);
       }
       return { ok: true };
     }
@@ -1115,7 +1194,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === "sleepTab") {
-      return { ok: true, ...(await sleepOneTab(message.tabId)) };
+      return {
+        ok: true,
+        ...(await sleepOneTab(message.tabId, { force: message.force === true })),
+      };
+    }
+
+    if (message.type === "removeShelfItem") {
+      await updateShelfRecords((list) =>
+        list.filter((record) => record.id !== message.itemId)
+      );
+      return { ok: true };
     }
 
     if (message.type === "wakeAll") {
@@ -1145,6 +1234,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             Boolean(message.allowed)
           )
         : "";
+      if (host && !message.allowed) {
+        // Removing the site's own entry does not help when a broader rule
+        // still covers it: say so instead of reporting success.
+        const { allowlist } = await getSettings();
+        const rule = allowRuleFor(originalUrlForTab(tab), allowlist);
+        if (rule) {
+          return {
+            ok: false,
+            host,
+            rule,
+            error: `Kept awake by the rule ${rule}. Remove it in Settings.`,
+          };
+        }
+      }
       return { ok: true, host };
     }
 

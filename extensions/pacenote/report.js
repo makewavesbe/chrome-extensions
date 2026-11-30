@@ -188,7 +188,7 @@ function summaryBlock(before, after, forms) {
       }
     } else if (before) {
       const diff = diffForm(was, now);
-      out.push(`${FORM_LABEL[form]}: ${diff.fixed.length} issue${diff.fixed.length === 1 ? "" : "s"} fixed, ${diff.regressed.length} new, ${diff.remaining.length + diff.regressed.length} still open.`);
+      out.push(`${FORM_LABEL[form]}: ${diff.fixed.length} issue${diff.fixed.length === 1 ? "" : "s"} fixed, ${diff.regressed.length} new, ${diff.remaining.length} still open.`);
     }
     return [...out, fieldSentence(form, before, after), ...extraSentence(form, was, now)].filter(Boolean);
   });
@@ -788,6 +788,11 @@ async function build() {
   }
   const mode = before ? "compare" : "single";
   const forms = before ? formsOf(before, after) : formKeys(after);
+  if (before && !forms.length) {
+    root.replaceChildren(el("p", { className: "loading" },
+      "These two runs share no tool on the same device, so there is nothing to compare. Tick two runs tested with the same tool."));
+    return;
+  }
   const site = siteOf(after.testedUrl);
 
   // The timeline and its trend chart only use runs of this same page.

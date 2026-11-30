@@ -29,7 +29,8 @@
         "forms.js"
       ],
       "run_at": "document_idle",
-      "all_frames": false
+      "all_frames": true,
+      "match_origin_as_fallback": true
     }
   ],
   "commands": {

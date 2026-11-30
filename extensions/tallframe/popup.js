@@ -33,9 +33,11 @@ function setStatus(state, label, detail) {
 }
 
 class CaptureError extends Error {
-  constructor(title, hint) {
+  // reread: the tab in view is no longer the captured page; read it again.
+  constructor(title, hint, reread = false) {
     super(title);
     this.hint = hint;
+    this.reread = reread;
   }
 }
 
@@ -191,7 +193,8 @@ function clearFrames() {
 }
 
 function releaseOutput() {
-  if (outputUrl) URL.revokeObjectURL(outputUrl);
+  // Never revoke an image Chrome is still saving.
+  if (outputUrl && downloadInFlight?.url !== outputUrl) URL.revokeObjectURL(outputUrl);
   outputUrl = "";
   resultImage.removeAttribute("src");
   resetMiniature();
@@ -206,9 +209,13 @@ function restoreInPage(x, y) {
   if (!style && !marked.length) return false;
   const scrollX = Number.isFinite(x) ? x : Number(style?.dataset.scrollX);
   const scrollY = Number.isFinite(y) ? y : Number(style?.dataset.scrollY);
+  // Scroll back while the capture style still forces instant scrolling, then
+  // remove it, so a site with smooth scrolling does not animate back.
+  if (Number.isFinite(scrollX) && Number.isFinite(scrollY)) {
+    window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+  }
   style?.remove();
   for (const element of marked) delete element.dataset.tallframeFixed;
-  if (Number.isFinite(scrollX) && Number.isFinite(scrollY)) window.scrollTo(scrollX, scrollY);
   return true;
 }
 
@@ -273,6 +280,13 @@ async function readPage() {
     return;
   }
 
+  if (/^file:/.test(tab.url) && !(await chrome.extension.isAllowedFileSchemeAccess())) {
+    resetMiniature();
+    setStatus("issue", "Tallframe cannot read files on your computer yet.",
+      "On chrome://extensions, open Tallframe's Details and switch on “Allow access to file URLs”.");
+    return;
+  }
+
   setStatus("busy", "Reading page", "");
   try {
     // A capture that was cut off (the popup closed mid-way) can leave its
@@ -323,7 +337,11 @@ async function readPage() {
     if (restored) {
       setStatus("ok", "An interrupted capture had left this page changed. It is put back.", "Ready to capture again; nothing leaves this browser.");
     } else {
-      setStatus("ok", "Capture scrolls the page one screen at a time.", "Leave the tab alone while it scrolls. Nothing leaves this browser.");
+      // A popup closes when the page is clicked, which cancels the capture.
+      setStatus("ok", "Capture scrolls the page one screen at a time.",
+        document.documentElement.dataset.surface === "panel"
+          ? "Leave the tab alone while it scrolls. Nothing leaves this browser."
+          : "Keep this open until it finishes, or pin it first.");
     }
   } catch {
     if (run !== readRun) return;
@@ -356,28 +374,52 @@ async function preparePage(scrollX, scrollY) {
         [data-tallframe-fixed="hidden"] { visibility: hidden !important; }
       `;
       document.documentElement.append(style);
-
-      window.scrollTo(0, 0);
-      const fixedElements = [];
-      for (const element of document.querySelectorAll("body *")) {
-        const computed = getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) continue;
-        // A sticky element that starts in the first viewport (a site header)
-        // is stuck to the top of every later frame, so it would repeat down
-        // the stitched image. It is fully shown in the first frame.
-        const stickyHeader =
-          computed.position === "sticky" && rect.top < window.innerHeight;
-        if (computed.position !== "fixed" && !stickyHeader) continue;
-        element.dataset.tallframeFixed = "visible";
-        fixedElements.push(element);
-      }
-
-      window.scrollTo(0, 0);
-      return fixedElements.length;
+      return true;
     }
   });
+  await collectFixed();
   return result;
+}
+
+// Runs in the page at the top: marks fixed elements and sticky ones that
+// start in the first screen (a site header). They show in the first frame
+// and are hidden in later ones, so they do not repeat down the image.
+function collectFixedInPage() {
+  window.scrollTo({ left: 0, top: 0, behavior: "instant" });
+  let count = 0;
+  for (const element of document.querySelectorAll("body *")) {
+    const computed = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const stickyHeader = computed.position === "sticky" && rect.top < window.innerHeight;
+    if (computed.position !== "fixed" && !stickyHeader) continue;
+    if (!element.dataset.tallframeFixed) element.dataset.tallframeFixed = "visible";
+    count += 1;
+  }
+  return count;
+}
+
+// Runs in the page before a later frame: an element that became fixed on
+// scroll (a shrinking header, a back-to-top button) is hidden there too.
+function hideLateFixedInPage() {
+  let count = 0;
+  for (const element of document.querySelectorAll("body *")) {
+    if (element.dataset.tallframeFixed) continue;
+    if (getComputedStyle(element).position !== "fixed") continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    element.dataset.tallframeFixed = "hidden";
+    count += 1;
+  }
+  return count;
+}
+
+async function collectFixed() {
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: collectFixedInPage });
+}
+
+async function hideLateFixed() {
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: hideLateFixedInPage });
 }
 
 async function positionPage(y, hideFixed) {
@@ -516,10 +558,17 @@ async function stitchFrames(frames, totalHeight, viewportWidth, viewportHeight) 
 
 // The side panel stays open across tab switches. Capturing the visible tab
 // of a window that now shows another tab would stitch the wrong page.
+function withoutHash(url) {
+  return String(url || "").split("#")[0];
+}
+
 async function assertStillOnTab() {
   const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
   if (!active || active.id !== tab.id) {
-    throw new CaptureError("You switched tabs, so the capture stopped.", "Go back to the page and capture again.");
+    throw new CaptureError("You switched tabs, so the capture stopped.", "Go back to the page and capture again.", true);
+  }
+  if (withoutHash(active.url) !== withoutHash(tab.url)) {
+    throw new CaptureError("The tab went to another page, so the capture stopped.", "Nothing was saved. Capture the new page if you want it.", true);
   }
 }
 
@@ -537,6 +586,19 @@ async function capturePage() {
   sizeMiniature(metrics.viewportWidth, metrics.height);
   setStatus("busy", "Preparing the page", "Scrolling through once so lazy images and reveal effects load.");
 
+  // Put the page back where it is now, not where it was when Tallframe
+  // opened (in the side panel the user may have scrolled since).
+  try {
+    const [{ result: now }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => ({ x: window.scrollX, y: window.scrollY })
+    });
+    metrics.scrollX = now.x;
+    metrics.scrollY = now.y;
+  } catch {
+    // Keep the position read when Tallframe opened.
+  }
+
   // The background puts the page back if this popup closes mid-capture.
   let port = null;
   try {
@@ -552,6 +614,7 @@ async function capturePage() {
   }
 
   const frames = [];
+  let rereadAfter = null;
   let latestMetrics = null;
   let scale = 1;
   let total = frameTotal(metrics.height, metrics.viewportHeight);
@@ -574,6 +637,8 @@ async function capturePage() {
       setStatus("busy", "Preparing the page", `Step ${step + 2} of ${frameTotal(warm.totalHeight, warm.viewportHeight)}. Scrolling through once so lazy images and reveal effects load.`);
     }
     warm = await positionPage(0, false);
+    // Collect again: the warm-up can have made headers sticky or fixed.
+    await collectFixed();
     await delay(SETTLE_MS);
     await settlePage();
     // Lazy content can change the height: show the new frame count first.
@@ -592,6 +657,7 @@ async function capturePage() {
       latestMetrics = await positionPage(targetY, index > 0);
       await delay(SETTLE_MS);
       await settlePage();
+      if (index > 0) await hideLateFixed();
       assertNotStopped();
       await assertStillOnTab();
       const url = await chrome.tabs.captureVisibleTab(tab.windowId, {
@@ -632,6 +698,7 @@ async function capturePage() {
       latestMetrics.viewportHeight
     );
     resultImage.src = outputUrl;
+    await resultImage.decode().catch(() => {});
     resultImage.hidden = false;
     miniFrames.hidden = true;
     miniature.disabled = false;
@@ -645,6 +712,7 @@ async function capturePage() {
       `A ${latestMetrics.viewportWidth.toLocaleString()} × ${latestMetrics.totalHeight.toLocaleString()} px PNG, kept only here until you save it. Click the image to see it full size.`
     );
   } catch (error) {
+    if (error instanceof CaptureError && error.reread) rereadAfter = error;
     if (error instanceof CaptureError) showError(error.message, error.hint);
     else showError("Couldn’t capture this page.", error instanceof Error ? error.message : "The page changed while Tallframe was capturing it.");
   } finally {
@@ -657,6 +725,12 @@ async function capturePage() {
     }
     capturing = false;
     captureButton.textContent = "Capture full page";
+    if (rereadAfter) {
+      // Follow the tab now in view, keeping the reason on screen.
+      const reason = rereadAfter;
+      await readPage();
+      if (metrics && !metrics.innerScroller && !metrics.tooLarge) setStatus("issue", reason.message, `${reason.hint} The panel now shows the page in view.`);
+    }
   }
 }
 
@@ -697,21 +771,54 @@ againButton.addEventListener("click", () => {
   readPage();
 });
 
+// saveAs is left to the user's own Chrome setting ("Ask where to save each
+// file"): a save dialog would close a popup and the blob with it. The blob is
+// kept until Chrome reports the download complete or interrupted.
+let downloadInFlight = null;
+
+function downloadFinished(id) {
+  return new Promise((resolve) => {
+    const listen = (delta) => {
+      if (delta.id !== id || !delta.state) return;
+      if (delta.state.current === "in_progress") return;
+      chrome.downloads.onChanged.removeListener(listen);
+      resolve({ state: delta.state.current, error: delta.error?.current || "" });
+    };
+    chrome.downloads.onChanged.addListener(listen);
+    chrome.downloads.search({ id }).then(([item]) => {
+      if (item && item.state !== "in_progress") {
+        chrome.downloads.onChanged.removeListener(listen);
+        resolve({ state: item.state, error: item.error || "" });
+      }
+    }).catch(() => {});
+  });
+}
+
 downloadButton.addEventListener("click", async () => {
-  if (!outputUrl) return;
+  if (!outputUrl || downloadInFlight) return;
   downloadButton.disabled = true;
-  setStatus("busy", "Saving", "Chrome asks where to save the PNG.");
+  setStatus("busy", "Saving", "Chrome saves the PNG with your usual download settings.");
+  const url = outputUrl;
   try {
-    await chrome.downloads.download({
-      url: outputUrl,
+    const id = await chrome.downloads.download({
+      url,
       filename: safeFilename(tab.title || "full-page"),
-      saveAs: true
+      saveAs: false
     });
-    setStatus("ok", "Saved.", "Capture again for a fresh image, or download another copy.");
-  } catch {
-    showError("Chrome could not save this PNG.", "Try Download PNG again.");
+    downloadInFlight = { id, url };
+    const result = await downloadFinished(id);
+    if (result.state === "complete") {
+      setStatus("ok", "Saved to your Downloads folder.", "Capture again for a fresh image, or download another copy.");
+    } else {
+      showError("Chrome could not save this PNG.", result.error ? `Chrome reported: ${result.error}. Try Download PNG again.` : "Try Download PNG again.");
+    }
+  } catch (error) {
+    showError("Chrome could not save this PNG.", error?.message || "Try Download PNG again.");
   } finally {
+    downloadInFlight = null;
     downloadButton.disabled = false;
+    // An image replaced while saving is released only now.
+    if (url !== outputUrl) URL.revokeObjectURL(url);
   }
 });
 
@@ -724,13 +831,34 @@ chrome.windows
     panelWindowId = currentWindow.id;
   })
   .catch(() => {});
+// A finished capture stays until "Capture again" or until the page in view
+// is a different one.
+async function followTab() {
+  if (capturing) return;
+  if (outputUrl && tab) {
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+    if (active && active.id === tab.id && withoutHash(active.url) === withoutHash(tab.url)) return;
+    releaseOutput();
+    downloadButton.hidden = true;
+    againButton.hidden = true;
+    captureButton.hidden = false;
+  }
+  readPage();
+}
+
 chrome.tabs.onActivated.addListener((activeInfo) => {
   if (panelWindowId !== null && activeInfo.windowId !== panelWindowId) return;
-  if (capturing || outputUrl) return;
-  readPage();
+  followTab();
+});
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, changed) => {
+  if (!changed.active || !changeInfo.url) return;
+  if (panelWindowId !== null && changed.windowId !== panelWindowId) return;
+  followTab();
 });
 
-window.addEventListener("pagehide", releaseOutput);
+window.addEventListener("pagehide", () => {
+  if (!downloadInFlight) releaseOutput();
+});
 
 // The popup or side panel can change height; refit the miniature.
 let lastSize = null;
@@ -743,5 +871,7 @@ window.addEventListener("resize", () => {
 readPage();
 
 chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type === "sidepanel-action-invoked") location.reload();
+  // A toolbar click while the panel is open: follow the tab, keep a
+  // finished capture of the same page.
+  if (message?.type === "sidepanel-action-invoked") followTab();
 });

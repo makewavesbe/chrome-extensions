@@ -10,7 +10,9 @@ Version 0.3.0 · [Download tallframe.zip](https://github.com/makewavesbe/chrome-
 
 1. Click the icon on the page you want to capture. The top card shows the page height and how many frames it needs.
 2. Press **Capture full page** and leave the tab alone. Tallframe first scrolls the page once to load everything, then captures it frame by frame; the miniature fills as it goes. **Stop** ends it and puts the page back.
-3. The miniature then shows the whole page. Click it to open the image full size, or press **Download PNG**. The round arrow captures again.
+3. The miniature then shows the whole page. Click it to open the image full size, or press **Download PNG**, which saves it the way your Chrome is set to save downloads. The round arrow captures again.
+4. In the popup, keep it open until the capture finishes, or pin it first: clicking the page closes a popup and cancels the capture.
+5. For a file opened from your computer, switch on **Allow access to file URLs** for Tallframe at `chrome://extensions`.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 

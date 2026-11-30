@@ -234,7 +234,7 @@ function toggleControl(item, id) {
 }
 
 // One short line per extension: name, reach, "here", switch.
-function extensionRow(item, id, { withReach = true } = {}) {
+function extensionRow(item, id, { withReach = true, readOnly = false } = {}) {
   const row = document.createElement("div");
   row.className = "ext-row";
 
@@ -261,7 +261,18 @@ function extensionRow(item, id, { withReach = true } = {}) {
       row.append(here);
     }
   }
-  if (item.action) {
+  if (readOnly || isolation) {
+    // During a test nothing is switched by hand: the halving state would not
+    // know, and "Works now" could then name the wrong extension.
+    // Suspect rows sit under "Off for this step" / "Still on", which already
+    // say the state; Audit rows say "off" in words.
+    if (withReach && !item.enabled) {
+      const state = document.createElement("span");
+      state.className = "muted ext-state";
+      state.textContent = item.enabled ? "on" : "off";
+      row.append(state);
+    }
+  } else if (item.action) {
     actionItems.set(id, item);
     row.appendChild(toggleControl(item, id));
   }
@@ -309,9 +320,12 @@ function renderCells() {
 function keepFocus(rebuild) {
   const active = document.activeElement;
   const focusedKey = active?.dataset?.key || "";
+  // The same extension can have a row in Audit and in the suspects list:
+  // look only inside the panel that had focus.
+  const scope = active?.closest?.('[role="tabpanel"]') || null;
   rebuild();
-  if (!focusedKey || !document.body?.querySelectorAll) return;
-  const match = [...document.body.querySelectorAll("[data-key]")].find(
+  if (!focusedKey || !scope?.querySelectorAll || scope.hidden) return;
+  const match = [...scope.querySelectorAll("[data-key]")].find(
     (element) => element.dataset.key === focusedKey
   );
   if (match && match !== active) match.focus();
@@ -410,7 +424,8 @@ function renderSuspects() {
       const info = extensions.find((entry) => entry.id === id);
       if (!info) return sheetLine(`${id} is no longer installed`);
       return extensionRow(extensionItem(info, activeTabUrl, SELF_ID), `${prefix}-${index}`, {
-        withReach: false
+        withReach: false,
+        readOnly: true
       });
     });
   const off = halving.suspects.filter((id) => offNow.has(id));
@@ -425,32 +440,77 @@ function renderSuspects() {
 
 function setAnswerLabels(first, second) {
   brokenButton.textContent = first;
-  worksButton.textContent = second;
+  worksButton.textContent = second || "";
+  worksButton.hidden = !second;
+}
+
+// What the question area offers right now.
+function cardMode() {
+  if (!isolation) return "idle";
+  if (isolation.problem?.kind === "restore") return "restore-failed";
+  if (isolation.problem?.kind === "apply") return "apply-failed";
+  if (isolation.halving?.verdict?.culprit) return "verdict";
+  if (isolation.halving) return "step";
+  return "legacy";
+}
+
+function names(ids) {
+  return ids.map((id) => shortName(nameOf(id))).join(", ");
+}
+
+// Real counts, read from Chrome, for the extensions in the test.
+function realCounts() {
+  const ids = isolation?.snapshot || [];
+  const present = ids
+    .map((id) => extensions.find((info) => info.id === id))
+    .filter(Boolean);
+  const off = present.filter((info) => !info.enabled).length;
+  return { off, on: present.length - off };
+}
+
+function testedHost() {
+  return isolation?.tabUrl ? hostFromUrl(isolation.tabUrl) : "this page";
 }
 
 // The Find the culprit view and the bar follow the stored test state.
 function syncIsolationCard() {
   const halving = isolation?.halving;
   const running = Boolean(isolation);
+  const mode = cardMode();
   isolationBar.dataset.state = running ? "running" : "idle";
   copyReportButton.hidden = running;
   refreshButton.hidden = running;
   question.hidden = true;
+  questionText.hidden = true;
 
   if (running) {
     runIsolationButton.textContent = "Stop and switch everything back on";
-    if (halving?.verdict?.culprit) {
-      culpritTitle.textContent = `Found it: ${nameOf(halving.verdict.culprit)}`;
-      isolationStatus.textContent =
-        "The page works with only this extension off. Keep it off, or switch everything back on.";
+    if (mode === "restore-failed") {
+      culpritTitle.textContent = "Some extensions did not switch back on";
+      isolationStatus.textContent = `Chrome would not switch on ${names(isolation.problem.ids)}.`;
       question.hidden = false;
-      questionText.hidden = true;
+      setAnswerLabels("Try again", "End the test anyway");
+    } else if (mode === "apply-failed") {
+      culpritTitle.textContent = `Step ${halving.step} is not set up`;
+      isolationStatus.textContent = `Testing ${testedHost()}. Chrome would not switch ${names(isolation.problem.ids)}, so this step cannot be answered yet.`;
+      question.hidden = false;
+      setAnswerLabels("Try again");
+    } else if (mode === "verdict") {
+      const name = shortName(nameOf(halving.verdict.culprit));
+      culpritTitle.textContent = `It looks like ${name}`;
+      isolationStatus.textContent = `Everything else is back on and only ${name} is off. If the page works now, this is the one.`;
+      question.hidden = false;
       setAnswerLabels("Keep it off", "Switch everything back on");
-    } else if (halving) {
-      const off = desiredOff(halving).length;
-      const on = isolation.snapshot.length - off;
+    } else if (mode === "step") {
+      const { off, on } = realCounts();
+      const reload =
+        lastApply?.reloaded === true
+          ? " The page was reloaded."
+          : lastApply?.reloaded === false
+            ? " Chrome could not reload it: reload it yourself."
+            : "";
       culpritTitle.textContent = `Step ${halving.step} of about ${Math.max(halving.total, halving.step)}`;
-      isolationStatus.textContent = `${off} extension${off === 1 ? " is" : "s are"} off, ${on} ${on === 1 ? "is" : "are"} on. The page was reloaded.`;
+      isolationStatus.textContent = `Testing ${testedHost()}. ${off} extension${off === 1 ? " is" : "s are"} off, ${on} ${on === 1 ? "is" : "are"} on.${reload}`;
       question.hidden = false;
       questionText.hidden = false;
       setAnswerLabels("Still broken", "Works now");
@@ -468,6 +528,17 @@ function syncIsolationCard() {
       culpritTitle.textContent = `${lastResult.kept} stays off`;
       isolationStatus.textContent =
         "Everything else is switched back on. Switch it on again from Audit when you want it back.";
+    } else if (lastResult?.stillOff) {
+      culpritTitle.textContent = "The test ended";
+      isolationStatus.textContent = `Still off: ${lastResult.stillOff}. You can switch them on at chrome://extensions.`;
+    } else if (lastResult?.tabClosed) {
+      culpritTitle.textContent = "The tested tab was closed";
+      isolationStatus.textContent =
+        "The test ended and everything it switched off is back on.";
+    } else if (lastResult?.notWeb) {
+      culpritTitle.textContent = "Open the page that misbehaves first";
+      isolationStatus.textContent =
+        "The test reloads the page after each step, and Chrome's own pages cannot be tested.";
     } else {
       const count = suspectCandidates(extensions).length;
       culpritTitle.textContent = "Which extension breaks this page?";
@@ -481,17 +552,19 @@ function syncIsolationCard() {
   renderSuspects();
 }
 
-// The tab id read at the last refresh can be stale (tab switched or closed),
-// so ask Chrome which tab is in front right before reloading it.
-async function reloadActiveTab() {
+// Reload the tab the test runs on, never another one. "closed" ends the test.
+async function reloadTestedTab(tabId) {
+  if (!Number.isInteger(tabId)) return "failed";
   try {
-    const [tab] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true
-    });
-    if (Number.isInteger(tab?.id)) await chrome.tabs.reload(tab.id);
+    await chrome.tabs.reload(tabId);
+    return "ok";
   } catch {
-    // Chrome pages and closed tabs cannot be reloaded; the audit still works.
+    try {
+      await chrome.tabs.get(tabId);
+      return "failed";
+    } catch {
+      return "closed";
+    }
   }
 }
 
@@ -501,22 +574,68 @@ async function readStoredIsolation() {
   );
 }
 
-// Make Chrome match the step: these ids off, every other snapshot id on.
-async function applyOff(offIds) {
+// "Gone" is decided by asking Chrome again, never by an error's wording.
+async function isGone(id) {
+  try {
+    await chrome.management.get(id);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+// Ids of the test whose real state differs from the step's plan.
+async function mismatchedIds(offIds) {
   const off = new Set(offIds);
-  const failed = [];
-  for (const id of isolation?.snapshot || []) {
+  const all = await chrome.management.getAll();
+  extensions = all;
+  return (isolation?.snapshot || []).filter((id) => {
+    const info = all.find((entry) => entry.id === id);
+    return info && info.enabled === off.has(id);
+  });
+}
+
+let lastApply = null;
+
+// Make Chrome match the step, read the real state back, and only then reload
+// the tested tab and ask the question.
+async function applyStep() {
+  const offIds = desiredOff(isolation.halving);
+  const off = new Set(offIds);
+  for (const id of isolation.snapshot) {
     const want = !off.has(id);
     try {
       const info = await chrome.management.get(id);
       if (info.enabled !== want) await chrome.management.setEnabled(id, want);
-    } catch (error) {
-      if (!isNotFoundError(error)) failed.push(nameOf(id));
+    } catch {
+      // Checked below against what Chrome reports.
     }
   }
-  if (failed.length) {
-    showToast(`Chrome would not switch ${failed.join(", ")}`);
+  const wrong = await mismatchedIds(offIds);
+  const stillThere = [];
+  for (const id of wrong) if (!(await isGone(id))) stillThere.push(id);
+  if (stillThere.length) {
+    isolation = { ...isolation, problem: { kind: "apply", ids: stillThere } };
+    await chrome.storage.local.set({ [ISOLATION_KEY]: isolation });
+    lastApply = null;
+    await refreshAll();
+    return;
   }
+  isolation = { ...isolation, problem: null };
+  await chrome.storage.local.set({ [ISOLATION_KEY]: isolation });
+  const reload = await reloadTestedTab(isolation.tabId);
+  if (reload === "closed") {
+    await endBecauseTabClosed();
+    return;
+  }
+  lastApply = { reloaded: reload === "ok" };
+  await refreshAll();
+}
+
+async function endBecauseTabClosed() {
+  lastResult = { tabClosed: true };
+  await endIsolation({ quiet: true });
+  if (!isolation) showToast("The tested tab was closed · everything is back on");
 }
 
 async function startIsolation() {
@@ -529,6 +648,19 @@ async function startIsolation() {
     showToast("A test is already running · stop it first");
     return;
   }
+  // The test belongs to one tab: the one in view now, and only a web page.
+  let tab = null;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    tab = null;
+  }
+  if (!Number.isInteger(tab?.id) || !/^https?:/.test(tab?.url || "")) {
+    lastResult = { notWeb: true };
+    syncIsolationCard();
+    showToast("Open the web page that misbehaves, then press Start");
+    return;
+  }
   // Snapshot from Chrome's current inventory, not this panel's last render.
   const current = await chrome.management.getAll();
   extensions = current;
@@ -538,45 +670,62 @@ async function startIsolation() {
     return;
   }
   lastResult = null;
-  isolation = { snapshot, halving: halvingStart(snapshot) };
+  isolation = {
+    snapshot,
+    halving: halvingStart(snapshot),
+    tabId: tab.id,
+    tabUrl: tab.url,
+    problem: null
+  };
   // Stored before anything is switched off, so a crash can still restore.
   await chrome.storage.local.set({ [ISOLATION_KEY]: isolation });
-  await applyOff(desiredOff(isolation.halving));
-  syncIsolationCard();
-  await reloadActiveTab();
-  await refreshAll();
+  await applyStep();
 }
 
 async function answerStep(works) {
-  const stored = (await readStoredIsolation()) || isolation;
-  if (!stored?.halving || stored.halving.verdict) return;
+  // Only a stored test can be answered: a second panel may have ended it.
+  const stored = await readStoredIsolation();
+  if (!stored?.halving || stored.halving.verdict || stored.problem) {
+    isolation = stored;
+    await refreshAll();
+    return;
+  }
   isolation = stored;
   const halving = halvingAnswer(stored.halving, works);
   if (halving.verdict?.none) {
     lastResult = { none: true };
     await endIsolation({ quiet: true });
-    showToast("No single culprit · everything is back on");
+    if (!isolation) showToast("No single culprit · everything is back on");
     return;
   }
-  isolation = { ...stored, halving };
+  isolation = { ...stored, halving, problem: null };
   await chrome.storage.local.set({ [ISOLATION_KEY]: isolation });
-  await applyOff(desiredOff(halving));
-  syncIsolationCard();
-  await reloadActiveTab();
-  await refreshAll();
+  await applyStep();
 }
 
-function isNotFoundError(error) {
-  return /no extension|not found|failed to find|doesn't exist|does not exist/i.test(
-    String(error?.message || error)
-  );
+// On opening during a test: if Chrome's real state is not the stored step
+// (the popup closed halfway), set the step up again before asking.
+async function resumeTest() {
+  if (!isolation?.halving || isolation.problem) return;
+  if (Number.isInteger(isolation.tabId)) {
+    try {
+      await chrome.tabs.get(isolation.tabId);
+    } catch {
+      await endBecauseTabClosed();
+      return;
+    }
+  }
+  const wrong = await mismatchedIds(desiredOff(isolation.halving));
+  if (wrong.length) await applyStep();
 }
 
 // Restores every extension the test switched off, except keep (the culprit
-// the user chose to leave off). Ids that fail stay stored for a retry.
+// the user chose to leave off). Extensions the user had switched off before
+// the test are not in the snapshot and stay off. Ids that fail stay stored.
 async function endIsolation({ keep = null, quiet = false } = {}) {
   const stored = await readStoredIsolation();
-  const snapshot = (stored || isolation)?.snapshot || [];
+  const base = stored || isolation;
+  const snapshot = base?.snapshot || [];
   let restored = 0;
   const failed = [];
   for (const id of snapshot) {
@@ -584,10 +733,8 @@ async function endIsolation({ keep = null, quiet = false } = {}) {
     let info;
     try {
       info = await chrome.management.get(id);
-    } catch (error) {
-      // Only an extension that is gone may be skipped; any other error keeps
-      // it in the snapshot so the user can retry.
-      if (!isNotFoundError(error)) failed.push({ id, name: id });
+    } catch {
+      if (!(await isGone(id))) failed.push(id);
       continue;
     }
     if (info.enabled) continue;
@@ -595,24 +742,28 @@ async function endIsolation({ keep = null, quiet = false } = {}) {
       await chrome.management.setEnabled(id, true);
       restored += 1;
     } catch {
-      failed.push({ id, name: info.name || id });
+      if (!(await isGone(id))) failed.push(id);
     }
   }
 
   if (failed.length) {
-    isolation = { snapshot: failed.map((entry) => entry.id), halving: null };
+    lastResult = null;
+    isolation = {
+      ...base,
+      snapshot: failed,
+      halving: null,
+      problem: { kind: "restore", ids: failed, keep }
+    };
     await chrome.storage.local.set({ [ISOLATION_KEY]: isolation });
   } else {
     isolation = null;
     await chrome.storage.local.remove(ISOLATION_KEY);
   }
   syncIsolationCard();
-  if (restored) await reloadActiveTab();
+  if (restored && base?.tabId !== undefined) await reloadTestedTab(base.tabId);
   await refreshAll();
   if (failed.length) {
-    showToast(
-      `Could not switch back on: ${failed.map((entry) => entry.name).join(", ")} · press Stop to retry`
-    );
+    showToast(`Could not switch back on: ${names(failed)}`);
   } else if (!quiet) {
     showToast(
       restored
@@ -620,6 +771,16 @@ async function endIsolation({ keep = null, quiet = false } = {}) {
         : "Test ended — nothing to switch back on"
     );
   }
+}
+
+// After a restore keeps failing: end the test, and say what is still off.
+async function endTestAnyway() {
+  const stored = (await readStoredIsolation()) || isolation;
+  const stillOff = names(stored?.problem?.ids || stored?.snapshot || []);
+  isolation = null;
+  await chrome.storage.local.remove(ISOLATION_KEY);
+  lastResult = stillOff ? { stillOff } : null;
+  await refreshAll();
 }
 
 const armedToggles = new Map();
@@ -662,7 +823,6 @@ async function toggleExtension(item) {
   try {
     const info = await chrome.management.get(item.id);
     await chrome.management.setEnabled(info.id, !info.enabled);
-    if (isolation) await reloadActiveTab();
     showToast(
       info.enabled ? `${info.name} disabled` : `${info.name} enabled`
     );
@@ -822,22 +982,34 @@ runIsolationButton.addEventListener("click", () => {
 });
 
 brokenButton.addEventListener("click", () => {
-  const culprit = isolation?.halving?.verdict?.culprit;
-  if (culprit) {
+  const mode = cardMode();
+  if (mode === "verdict") {
     // "Keep it off": everything else back on, the culprit stays disabled.
-    lastResult = { kept: nameOf(culprit) };
+    const culprit = isolation.halving.verdict.culprit;
+    lastResult = { kept: shortName(nameOf(culprit)) };
     runExclusive(() => endIsolation({ keep: culprit, quiet: true }));
-  } else {
+  } else if (mode === "apply-failed") {
+    runExclusive(applyStep);
+  } else if (mode === "restore-failed") {
+    runExclusive(() => endIsolation({ keep: isolation.problem.keep || null }));
+  } else if (mode === "step") {
     runExclusive(() => answerStep(false));
   }
 });
 
 worksButton.addEventListener("click", () => {
-  if (isolation?.halving?.verdict?.culprit) {
+  const mode = cardMode();
+  if (mode === "verdict") {
     runExclusive(() => endIsolation());
-  } else {
+  } else if (mode === "restore-failed") {
+    runExclusive(endTestAnyway);
+  } else if (mode === "step") {
     runExclusive(() => answerStep(true));
   }
+});
+
+chrome.tabs.onRemoved?.addListener((tabId) => {
+  if (isolation && isolation.tabId === tabId) runExclusive(endBecauseTabClosed);
 });
 
 // A second open panel (popup and side panel, or two windows) follows the
@@ -882,6 +1054,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (culpritTab) selectView(culpritTab);
   }
   await refreshAll();
+  if (isolation) await runExclusive(resumeTest);
 })().catch(() => {
   setStatus("issue", "Audit failed");
 });

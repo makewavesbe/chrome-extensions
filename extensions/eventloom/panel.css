@@ -75,6 +75,32 @@
   text-overflow: ellipsis;
 }
 
+.log-search .mini {
+  flex: none;
+  margin-left: 4px;
+  margin-right: -6px;
+}
+
+/* While it stops a capture the primary button reads as a stop control: a
+   quiet fill with the identity colour as ring and text, and a stop square. */
+.bar-primary.is-live {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--card);
+  color: var(--ac-text);
+  box-shadow: inset 0 0 0 1.5px var(--ac-ink);
+}
+
+.bar-primary.is-live::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
 /* ---------- The log: one line per event, like a console ---------- */
 
 .tab-count {

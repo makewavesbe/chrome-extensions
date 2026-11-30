@@ -92,6 +92,36 @@ function mini(label, key, ariaLabel, onClick) {
   return button;
 }
 
+// A row's "···": one more action behind a small menu.
+function rowMenu(key, label, items) {
+  const wrap = document.createElement("span");
+  wrap.className = "menu-wrap";
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "more";
+  trigger.textContent = "···";
+  trigger.dataset.key = key;
+  trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-label", label);
+  trigger.title = label;
+  const menu = document.createElement("span");
+  menu.className = "menu";
+  menu.setAttribute("role", "menu");
+  menu.hidden = true;
+  for (const [text, onClick] of items) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "menuitem");
+    button.textContent = text;
+    button.addEventListener("click", onClick);
+    menu.append(button);
+  }
+  wrap.append(trigger, menu);
+  wireMenu(trigger, menu);
+  return wrap;
+}
+
 // One tab: favicon, title, and at the right its one action or why it has none.
 function createTabRow(tab) {
   const item = document.createElement("li");
@@ -114,7 +144,9 @@ function createTabRow(tab) {
       ? "in view"
       : tab.canSleep
         ? ""
-        : tab.note;
+        : tab.notChecked
+          ? "not checked"
+          : tab.note;
   if (words) {
     const note = document.createElement("span");
     note.className = "tab-note";
@@ -128,6 +160,31 @@ function createTabRow(tab) {
         if (!result?.woke) showToast(result?.error || "This tab could not be woken");
         await refresh();
       })
+    );
+  } else if (tab.notChecked) {
+    // The form watcher never reported here: reloading fixes it; sleeping
+    // anyway is a deliberate choice for this one tab.
+    end.append(
+      mini("Reload", `reload-${tab.id}`, `Reload ${tab.title}`, async () => {
+        try {
+          await chrome.tabs.reload(tab.id);
+        } catch {
+          showToast("Chrome could not reload this tab");
+        }
+        scheduleRefresh();
+      }),
+      rowMenu(`more-${tab.id}`, `More for ${tab.title}`, [
+        [
+          "Sleep anyway",
+          async () => {
+            const result = await send("sleepTab", { tabId: tab.id, force: true });
+            if (!result?.slept) {
+              showToast(result?.reason || result?.error || "This tab could not sleep");
+            }
+            await refresh();
+          },
+        ],
+      ])
     );
   } else if (tab.canSleep) {
     end.append(
@@ -163,7 +220,17 @@ function createShelfRow(tab) {
       if (!result?.opened) {
         showToast(result?.error || "This saved tab could not be opened");
       }
-    })
+    }),
+    rowMenu(`shelf-more-${tab.id}`, `More for ${tab.title}`, [
+      [
+        "Remove from shelf",
+        async () => {
+          await send("removeShelfItem", { itemId: tab.id });
+          showToast(`${tab.title} removed from the Shelf`);
+          await refresh();
+        },
+      ],
+    ])
   );
   item.append(favicon(tab.url), title, end);
   return item;
@@ -286,10 +353,16 @@ function render(next) {
 
   const siteAvailable = Boolean(current?.host);
   controls.site.disabled = !siteAvailable;
-  $("#site-host").textContent = siteAvailable
-    ? current.host
-    : "Unavailable on this page";
+  $("#site-host").textContent = !siteAvailable
+    ? "Unavailable on this page"
+    : current.allowRule
+      ? `Kept awake by the rule ${current.allowRule}. Remove it in Settings.`
+      : current.host;
   setToggle(controls.site, Boolean(current?.allowlisted));
+
+  const waiting = rows.filter((row) => row.notChecked).length;
+  $("#window-hint").hidden = waiting === 0;
+  $("#window-hint").textContent = `${waiting} tab${waiting === 1 ? " is" : "s are"} waiting for a reload before ${waiting === 1 ? "it" : "they"} can sleep.`;
 
   $("#shelf-view-count").textContent = String(shelfTabs.length);
   $("#shelf-count").textContent = String(shelfTabs.length);
@@ -297,6 +370,12 @@ function render(next) {
   $("#stash-sleeping").disabled = next.sleepingTabs.length === 0;
   $("#open-all-shelf").disabled = shelfTabs.length === 0;
   $("#export-shelf").disabled = shelfTabs.length === 0;
+  // A menu with nothing to do does not open.
+  $("#shelf-more").disabled = [
+    "#open-all-shelf",
+    "#export-shelf",
+    "#stash-sleeping",
+  ].every((selector) => $(selector).disabled);
   renderDomains(settings.allowlist);
   renderShelf();
 }
@@ -351,45 +430,62 @@ viewTabs.forEach((tab, index) => {
 $("#library-search").addEventListener("input", renderShelf);
 
 
-// "···" menu: real buttons, arrow keys move, Escape or a click outside
-// closes it and focus goes back to the button that opened it.
+// "···" menus: real buttons, arrow keys move, Escape (on the menu or on its
+// button) or a click outside closes it, and focus goes back to the button.
+let openMenu = null;
+
+function closeMenu(returnFocus = true) {
+  if (!openMenu) return;
+  const { trigger, menu } = openMenu;
+  openMenu = null;
+  menu.hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  if (returnFocus && trigger.isConnected) trigger.focus();
+}
+
 function wireMenu(trigger, menu) {
   const items = () => [...menu.querySelectorAll('[role="menuitem"]')];
-  const close = (returnFocus = true) => {
-    if (menu.hidden) return;
-    menu.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-    if (returnFocus) trigger.focus();
-  };
   const open = () => {
+    closeMenu(false);
+    if (!items().some((item) => !item.disabled)) return;
+    openMenu = { trigger, menu };
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     items().find((item) => !item.disabled)?.focus();
   };
-  trigger.addEventListener("click", () => (menu.hidden ? open() : close()));
+  trigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (openMenu?.menu === menu) closeMenu();
+    else open();
+  });
+  trigger.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && openMenu?.menu === menu) {
+      event.preventDefault();
+      closeMenu();
+    }
+  });
   menu.addEventListener("keydown", (event) => {
     const enabled = items().filter((item) => !item.disabled);
     const index = enabled.indexOf(document.activeElement);
     if (event.key === "Escape") {
       event.preventDefault();
-      close();
+      closeMenu();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       enabled[(index + step + enabled.length) % enabled.length]?.focus();
     } else if (event.key === "Tab") {
-      close(false);
+      closeMenu(false);
     }
   });
   menu.addEventListener("click", (event) => {
-    if (event.target.closest('[role="menuitem"]')) close();
-  });
-  document.addEventListener("click", (event) => {
-    if (!menu.hidden && !menu.contains(event.target) && event.target !== trigger) {
-      close(false);
-    }
+    if (event.target.closest('[role="menuitem"]')) closeMenu();
   });
 }
+
+document.addEventListener("click", (event) => {
+  if (openMenu && !openMenu.menu.contains(event.target)) closeMenu(false);
+});
 
 wireMenu($("#shelf-more"), $("#shelf-menu"));
 
@@ -437,6 +533,12 @@ wireSettingToggle(controls.video, "protectVideo", [
 
 controls.site.addEventListener("click", async () => {
   if (!snapshot?.current?.host) return;
+  if (snapshot.current.allowRule) {
+    // A broader never-sleep entry keeps this site awake; this switch cannot
+    // change that, so it stays on and says where to change it.
+    showToast(`Kept awake by the rule ${snapshot.current.allowRule}. Remove it in Settings.`);
+    return;
+  }
   controls.site.classList.add("is-init");
   const previous = controls.site.dataset.on === "true";
   const next = !previous;

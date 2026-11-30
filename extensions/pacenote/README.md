@@ -15,7 +15,7 @@ Version 0.4.0 · [Download pacenote.zip](https://github.com/makewavesbe/chrome-e
 5. **Details** on the summary line opens all scores, what was fixed, what is new and what is still open.
 6. **Create PDF** makes a printable A4 report of the comparison; save it with Chrome's **Save as PDF**. The **···** on a run opens it in PageSpeed Insights, makes a PDF of that run alone, or deletes it.
 7. The round **…** button opens **More**: History (every run, grouped by page), Import & export (a WebPageTest JSON, or your whole history as a file) and Settings.
-8. Running tests from Pacenote needs a free Google API key, entered under More → Settings. In Google Cloud, enable **PageSpeed Insights API** and **Chrome UX Report API**, then create an API key.
+8. Running tests from Pacenote needs a free Google API key, entered under More → Settings. Without one, or when Google refuses the test, a red line says why and offers **Open Settings**. In Google Cloud, enable **PageSpeed Insights API** and **Chrome UX Report API**, then create an API key.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 

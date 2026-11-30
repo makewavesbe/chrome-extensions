@@ -353,3 +353,9 @@ p.set-row.set-sub {
   color: var(--text);
 }
 
+
+/* Row menus open over the rows below, so these sheets do not clip. */
+#window-panel .sheet,
+#shelf-panel .sheet {
+  overflow: visible;
+}

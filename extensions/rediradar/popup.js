@@ -14,6 +14,11 @@ let tabId = null;
 let trace = null;
 let toastTimer = null;
 let initRun = 0;
+let tracingTimer = 0;
+
+// A navigation that never completes (a download, an empty answer) must not
+// leave the status on "Tracing".
+const TRACING_TIMEOUT_MS = 15000;
 
 const MAX_PATH_SEGMENTS = 6;
 
@@ -111,8 +116,8 @@ function codeState(code, error) {
 
 const MAX_URL_TAIL = 140;
 
-// Splits an address into scheme, host and the rest, and says which of them
-// differ from the previous stop, so the route can mark what a redirect changed.
+// Splits an address into its parts and says which of them differ from the
+// previous stop, so the route can mark exactly what a redirect changed.
 function urlParts(url, previousUrl) {
   let current;
   try {
@@ -121,61 +126,85 @@ function urlParts(url, previousUrl) {
     return [{ text: url, changed: false, kind: "raw" }];
   }
   let previous = null;
-  try {
-    previous = previousUrl ? new URL(previousUrl) : null;
-  } catch {
-    previous = null;
-  }
-  let tail = `${current.pathname}${current.search}${current.hash}`;
-  let previousTail = previous
-    ? `${previous.pathname}${previous.search}${previous.hash}`
-    : tail;
-  let shared = 0;
-  while (
-    shared < tail.length &&
-    shared < previousTail.length &&
-    tail[shared] === previousTail[shared]
-  ) {
-    shared += 1;
+  let previousUnreadable = false;
+  if (previousUrl) {
+    try {
+      previous = new URL(previousUrl);
+    } catch {
+      previousUnreadable = true;
+    }
   }
   const clip = (text) =>
     text.length > MAX_URL_TAIL ? `${text.slice(0, MAX_URL_TAIL)}…` : text;
-  const scheme = current.protocol.replace(":", "");
-  return [
-    {
-      text: scheme,
-      changed: Boolean(previous) && previous.protocol !== current.protocol,
-      kind: "scheme"
-    },
+  const differs = (pick) => Boolean(previous) && pick(previous) !== pick(current);
+
+  // Within the path, only the tail after the shared start is marked.
+  const path = current.pathname;
+  const previousPath = previous ? previous.pathname : path;
+  let shared = 0;
+  while (
+    shared < path.length &&
+    shared < previousPath.length &&
+    path[shared] === previousPath[shared]
+  ) {
+    shared += 1;
+  }
+  const pathChanged = differs((u) => u.pathname);
+
+  const parts = [
+    { text: current.protocol.replace(":", ""), changed: differs((u) => u.protocol), kind: "scheme" },
     { text: "://", changed: false, kind: "separator" },
+    { text: current.hostname, changed: differs((u) => u.hostname), kind: "host" },
+    { text: current.port ? `:${current.port}` : "", changed: differs((u) => u.port), kind: "port" },
+    { text: clip(path.slice(0, shared)), changed: false, kind: "path-start" },
     {
-      text: current.host,
-      changed: Boolean(previous) && previous.host !== current.host,
-      kind: "host"
-    },
-    { text: clip(tail.slice(0, shared)), changed: false, kind: "path" },
-    {
-      text: clip(tail.slice(shared)),
-      changed: Boolean(previous) && tail !== previousTail && shared < tail.length,
+      text: clip(path.slice(shared)),
+      changed: pathChanged && shared < path.length,
       kind: "path",
-      shortened: Boolean(previous) && tail !== previousTail && shared >= tail.length
-    }
+      shortened: pathChanged && shared >= path.length
+    },
+    { text: clip(current.search), changed: differs((u) => u.search), kind: "query" },
+    { text: clip(current.hash), changed: differs((u) => u.hash), kind: "fragment" }
   ];
+  parts.previousUnreadable = previousUnreadable;
+  return parts;
 }
 
 // Says only what the addresses themselves show; the extension cannot know why
 // a server redirects.
 function stopReason(parts, { first, last, error, internal }) {
   if (error) return `Stopped here: ${error}`;
-  const changed = new Set(parts.filter((part) => part.changed).map((part) => part.kind));
-  const shortened = parts.some((part) => part.shortened);
   let what = "";
-  if (first) what = "Where the navigation started";
-  else if (changed.has("host")) what = "Sent to another host";
-  else if (changed.has("scheme") && changed.has("path")) what = "Scheme and path changed";
-  else if (changed.has("scheme")) what = "Scheme changed";
-  else if (changed.has("path") || shortened) what = "Path changed";
-  else what = "Same address requested again";
+  if (parts.length === 1 && parts[0].kind === "raw") {
+    what = "This address could not be read";
+  } else if (first) {
+    what = "Where the navigation started";
+  } else if (parts.previousUnreadable) {
+    what = "Address changed";
+  } else {
+    const changed = new Set(
+      parts.filter((part) => part.changed || part.shortened).map((part) => part.kind)
+    );
+    if (changed.has("host")) {
+      what = "Sent to another host";
+    } else {
+      const names = [];
+      if (changed.has("scheme")) names.push("scheme");
+      if (changed.has("port")) names.push("port");
+      if (changed.has("path")) names.push("path");
+      if (changed.has("query")) names.push("query");
+      if (changed.has("fragment")) names.push("fragment");
+      if (!names.length) {
+        what = "Same address requested again";
+      } else {
+        const list =
+          names.length === 1
+            ? names[0]
+            : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+        what = `${list[0].toUpperCase()}${list.slice(1)} changed`;
+      }
+    }
+  }
   if (internal) what += ". Chrome switched this one to HTTPS itself, the server was not asked";
   return last ? `${what}. Final page` : what;
 }
@@ -254,21 +283,23 @@ function render() {
     pathList.appendChild(item);
   });
 
-  // Two or more redirects that the server itself sent, one after the other,
-  // can be replaced by one. Chrome's own HTTPS upgrade is not counted.
+  // Redirects the server itself sent that led to a next stop. Chrome's own
+  // HTTPS upgrade is not counted, and neither is a final 3xx answer.
   const serverRedirects = trace.hops.filter(
-    (hop) =>
+    (hop, index) =>
+      index < trace.hops.length - 1 &&
       hop.statusCode >= 300 &&
       hop.statusCode < 400 &&
       !/internal redirect/i.test(hop.statusLine || "")
   ).length;
   advice.hidden = serverRedirects < 2 || Boolean(trace.error);
   if (!advice.hidden) {
-    advice.textContent = `The server sends ${serverRedirects} redirects in a row. One redirect straight to the final address would be faster.`;
+    advice.textContent = `The server redirects ${serverRedirects} times in a row. If these are your own redirects, one straight to the final address is faster.`;
   }
 
   const redirects = trace.hops.filter(
-    (hop) => hop.statusCode >= 300 && hop.statusCode < 400
+    (hop, index) =>
+      index < trace.hops.length - 1 && hop.statusCode >= 300 && hop.statusCode < 400
   ).length;
   setHopCount(trace.hops.length);
   setTotal(trace.completedAt ? trace.completedAt - trace.startedAt : NaN);
@@ -284,6 +315,7 @@ function render() {
 }
 
 async function init() {
+  clearTimeout(tracingTimer);
   const run = ++initRun;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (run !== initRun) return;
@@ -306,11 +338,38 @@ async function init() {
 document.getElementById("reload").addEventListener("click", async () => {
   if (tabId === null) return;
   // A plain reload requests the final address, so the redirects that led here
-  // would not happen again. Start from the first address of the chain instead.
+  // would not happen again. Start from the first address instead, but only
+  // when the trace belongs to the page in view and began with a plain GET:
+  // a form result must never be requested again as if it were a link.
   const firstUrl = trace?.hops?.[0]?.url;
-  setStatus("busy", "Tracing");
+  const lastUrl = trace?.hops?.at(-1)?.url;
+  const sameAddress = (a, b) => {
+    try {
+      const left = new URL(a);
+      const right = new URL(b);
+      left.hash = "";
+      right.hash = "";
+      return left.href === right.href;
+    } catch {
+      return false;
+    }
+  };
+  let tabUrl = "";
   try {
-    if (firstUrl && /^https?:/i.test(firstUrl)) {
+    tabUrl = (await chrome.tabs.get(tabId)).url || "";
+  } catch {
+    tabUrl = "";
+  }
+  const restartFromFirst =
+    Boolean(firstUrl) &&
+    /^https?:/i.test(firstUrl) &&
+    (trace.method || "GET") === "GET" &&
+    sameAddress(lastUrl, tabUrl);
+  setStatus("busy", "Tracing");
+  clearTimeout(tracingTimer);
+  tracingTimer = setTimeout(init, TRACING_TIMEOUT_MS);
+  try {
+    if (restartFromFirst) {
       await chrome.tabs.update(tabId, { url: firstUrl });
     } else {
       await chrome.tabs.reload(tabId);

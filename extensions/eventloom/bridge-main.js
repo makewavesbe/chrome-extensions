@@ -28,9 +28,18 @@
       return Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString();
     }
     if (typeof value !== "object") return String(value);
+    // Only the ancestors of this value count: an object reached twice
+    // through siblings (items: [item, item]) is shared, not circular.
     if (seen.has(value)) return "[Circular]";
     seen.add(value);
+    try {
+      return serialiseChildren(value, seen, depth);
+    } finally {
+      seen.delete(value);
+    }
+  }
 
+  function serialiseChildren(value, seen, depth) {
     const isArguments =
       Object.prototype.toString.call(value) === "[object Arguments]";
     if (Array.isArray(value) || isArguments) {

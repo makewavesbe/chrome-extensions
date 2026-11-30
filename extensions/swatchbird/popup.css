@@ -71,18 +71,21 @@
 
 .history-word {
   font-size: 12px;
-  opacity: 0.8;
 }
 
 /* Clear: the swatch row's one action, a .mini at its right. */
+/* Solid --on-ac text with a 1px edge and no tint, so it keeps the hero's
+   own contrast on every colour. */
 .hero-mini {
   margin-left: auto;
-  background: var(--hero-soft);
-  color: inherit;
+  background: none;
+  color: var(--on-ac);
+  box-shadow: inset 0 0 0 1px var(--on-ac);
 }
 
 .hero-mini:hover {
-  background: color-mix(in srgb, var(--on-ac) 45%, transparent);
+  background: none;
+  text-decoration: underline;
 }
 
 .hero-mini:disabled {

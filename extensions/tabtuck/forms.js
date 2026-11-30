@@ -45,12 +45,16 @@
 
   // force: send even when nothing changed. TabTuck only trusts a tab whose
   // watcher has reported, and a dirty flag is only cleared by a new report.
-  function report(force = false) {
+  // initial: this document's first report. In the top frame it tells the
+  // background that a new page replaced every frame's old state.
+  function report(force = false, initial = false) {
     revalidate();
     const dirty = changedFields.size > 0;
     if (dirty === reportedDirty && !force) return;
     reportedDirty = dirty;
-    chrome.runtime.sendMessage({ type: "formDirty", dirty }).catch(() => {});
+    return chrome.runtime
+      .sendMessage({ type: "formDirty", dirty, initial })
+      .catch(() => {});
   }
 
   function compare(field) {
@@ -197,6 +201,6 @@
 
   // First report of this document: marks the tab as checked and replaces any
   // flag left by the previous document in this tab.
-  report(true);
-  reportVideoPresence();
+  // Video goes second: the first report clears the tab's old video flags.
+  Promise.resolve(report(true, true)).finally(reportVideoPresence);
 })();
