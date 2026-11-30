@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TabTuck</title>
+    <script src="surface.js"></script>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="backdrop" aria-hidden="true">
+      <span class="wash wash-one"></span>
+      <span class="wash wash-two"></span>
+      <span class="grain"></span>
+    </div>
+
+    <main class="shell">
+      <header class="app-header">
+        <div class="brand">
+          <img src="icons/icon-48.png" class="app-icon" alt="" />
+          <div>
+            <h1>TabTuck</h1>
+            <p>Native tab memory saver</p>
+          </div>
+        </div>
+        <span class="privacy-chip">
+          <span class="privacy-dot" aria-hidden="true"></span>
+          Local only
+        </span>
+      </header>
+
+      <section class="glass hero" aria-labelledby="sleeping-heading" hidden>
+        <div class="hero-copy">
+          <p class="eyebrow" id="sleeping-heading">Sleeping now</p>
+          <div class="hero-number-line">
+            <strong id="sleeping-count">0</strong>
+            <span id="sleeping-label">tabs</span>
+          </div>
+          <p class="hero-note" id="hero-note">Nothing is parked yet</p>
+        </div>
+        <div class="orb" aria-hidden="true">
+          <svg viewBox="0 0 64 64">
+            <defs>
+              <linearGradient id="moon-fill" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#ffffff" />
+                <stop offset="0.45" stop-color="#cfe8ff" />
+                <stop offset="1" stop-color="#7197ff" />
+              </linearGradient>
+            </defs>
+            <path fill="url(#moon-fill)" d="M32 9a23 23 0 1 0 23 23A18 18 0 0 1 32 9Z" />
+          </svg>
+        </div>
+        <div class="stat-strip" aria-label="Tab status summary">
+          <span><b id="deep-count">0</b> deep</span>
+          <span><b id="eligible-count">0</b> ready</span>
+          <span><b id="protected-count">0</b> protected</span>
+        </div>
+      </section>
+
+      <section class="actions" aria-label="Tab actions">
+        <button class="primary-action" id="sleep-current" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" />
+          </svg>
+          <span>
+            <b>Sleep this tab</b>
+            <small id="current-action-note">Show the glass wake page</small>
+          </span>
+        </button>
+        <button class="secondary-action" id="sleep-others" type="button">
+          Sleep other tabs
+        </button>
+      </section>
+
+      <section class="glass settings-card" aria-labelledby="automatic-heading">
+        <div class="section-heading">
+          <div>
+            <h2 id="automatic-heading">Automatic</h2>
+            <p>Quietly park tabs you stop using</p>
+          </div>
+          <button
+            class="t-toggle"
+            id="auto-toggle"
+            type="button"
+            role="switch"
+            aria-label="Automatic tab sleeping"
+            aria-checked="false"
+            data-on="false"
+          >
+            <span class="t-toggle-thumb"></span>
+          </button>
+        </div>
+
+        <div class="setting-row">
+          <label for="idle-minutes">Sleep after</label>
+          <span class="select-wrap">
+            <select id="idle-minutes">
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="240">4 hours</option>
+            </select>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </span>
+        </div>
+
+        <div class="setting-row">
+          <span>
+            <b>Deep sleep</b>
+            <small>Discard parked pages for maximum savings</small>
+          </span>
+          <button
+            class="t-toggle"
+            id="deep-toggle"
+            type="button"
+            role="switch"
+            aria-label="Deep sleep parked tabs"
+            aria-checked="false"
+            data-on="false"
+          >
+            <span class="t-toggle-thumb"></span>
+          </button>
+        </div>
+
+        <div class="setting-row site-row" id="site-row">
+          <span>
+            <b>Keep this site awake</b>
+            <small id="site-host">Unavailable on this page</small>
+          </span>
+          <button
+            class="t-toggle"
+            id="site-toggle"
+            type="button"
+            role="switch"
+            aria-label="Keep this site awake"
+            aria-checked="false"
+            data-on="false"
+          >
+            <span class="t-toggle-thumb"></span>
+          </button>
+        </div>
+
+        <details class="safeguards">
+          <summary>
+            <span>Safeguards</span>
+            <span class="summary-note">Pinned · video · forms</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </summary>
+          <div class="safeguard-panel">
+            <div class="setting-row compact">
+              <span>Protect pinned tabs</span>
+              <button
+                class="t-toggle"
+                id="pinned-toggle"
+                type="button"
+                role="switch"
+                aria-label="Protect pinned tabs"
+                aria-checked="false"
+                data-on="false"
+              >
+                <span class="t-toggle-thumb"></span>
+              </button>
+            </div>
+            <div class="setting-row compact">
+              <span>Protect tabs playing audio</span>
+              <button
+                class="t-toggle"
+                id="audio-toggle"
+                type="button"
+                role="switch"
+                aria-label="Protect tabs playing audio"
+                aria-checked="false"
+                data-on="false"
+              >
+                <span class="t-toggle-thumb"></span>
+              </button>
+            </div>
+            <div class="setting-row compact">
+              <span>Protect videos you have started</span>
+              <button
+                class="t-toggle"
+                id="video-toggle"
+                type="button"
+                role="switch"
+                aria-label="Protect videos you have started"
+                aria-checked="false"
+                data-on="false"
+              >
+                <span class="t-toggle-thumb"></span>
+              </button>
+            </div>
+            <div class="safety-note">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M10 2.5 17 5v4.7c0 4.1-2.8 6.7-7 7.8-4.2-1.1-7-3.7-7-7.8V5l7-2.5Z" />
+                <path d="m7.2 10 1.8 1.8 3.8-4" />
+              </svg>
+              Tabs with unsaved form changes are always protected.
+            </div>
+            <div class="domain-manager">
+              <form id="domain-form" novalidate>
+                <label for="domain-input">Never sleep these sites</label>
+                <small id="domain-help">
+                  Add a domain once to protect it and its subdomains.
+                </small>
+                <div class="domain-input-row">
+                  <input
+                    id="domain-input"
+                    type="text"
+                    inputmode="url"
+                    autocomplete="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    placeholder="example.com"
+                    aria-describedby="domain-help domain-error"
+                  />
+                  <button type="submit">Add</button>
+                </div>
+                <p id="domain-error" class="domain-error" role="status"></p>
+              </form>
+              <ul
+                class="domain-list"
+                id="domain-list"
+                aria-label="Sites that never sleep"
+              ></ul>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section class="library-section" aria-labelledby="tab-library-heading">
+        <div class="list-heading">
+          <div>
+            <h2 id="tab-library-heading">Tab library</h2>
+            <p>Keep useful pages without keeping them busy</p>
+          </div>
+        </div>
+
+        <div class="library-toolbar">
+          <div class="t-tabs" role="tablist" aria-label="Saved tab views">
+            <span class="t-tabs-pill" aria-hidden="true"></span>
+            <button
+              class="t-tab"
+              id="sleeping-view-tab"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="sleeping-panel"
+              tabindex="0"
+            >
+              Sleeping <span id="sleeping-view-count">0</span>
+            </button>
+            <button
+              class="t-tab"
+              id="shelf-view-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="shelf-panel"
+              tabindex="-1"
+            >
+              Shelf <span id="shelf-view-count">0</span>
+            </button>
+          </div>
+
+          <label class="search-field">
+            <span class="sr-only">Search saved tabs</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="4.75"></circle>
+              <path d="m12 12 4 4"></path>
+            </svg>
+            <input id="library-search" type="search" placeholder="Search" autocomplete="off" />
+          </label>
+        </div>
+
+        <div
+          class="library-panel"
+          id="sleeping-panel"
+          role="tabpanel"
+          aria-labelledby="sleeping-view-tab"
+        >
+          <div class="panel-actions">
+            <p>Open a tab to see its glass wake page.</p>
+            <div>
+              <button class="text-action" id="stash-sleeping" type="button">
+                Move to Shelf
+              </button>
+              <button class="text-action" id="wake-all" type="button">Wake all</button>
+            </div>
+          </div>
+          <div class="glass tab-list-wrap">
+            <ul class="tab-list" id="sleeping-list"></ul>
+            <div class="empty-state" id="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" />
+                </svg>
+              </div>
+              <div>
+                <b>No sleeping tabs</b>
+                <p>Park a tab and it will appear here.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="library-panel"
+          id="shelf-panel"
+          role="tabpanel"
+          aria-labelledby="shelf-view-tab"
+          hidden
+        >
+          <div class="panel-actions">
+            <p>Shelf tabs leave the tab bar but stay saved here.</p>
+            <button class="text-action" id="open-all-shelf" type="button">Open all</button>
+          </div>
+          <div class="glass tab-list-wrap">
+            <ul class="tab-list" id="shelf-list"></ul>
+            <div class="empty-state" id="shelf-empty-state">
+              <div class="empty-icon shelf-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" />
+                </svg>
+              </div>
+              <div>
+                <b>Your Shelf is empty</b>
+                <p>Move sleeping tabs here to clear the tab bar.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="t-toast toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

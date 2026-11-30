@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Schema Sift — Structured Data Inspector",
+  "version": "0.3.3",
+  "minimum_chrome_version": "142",
+  "description": "Extract and validate structured data (JSON-LD & Microdata) from the live, rendered page.",
+  "action": {
+    "default_title": "Open Schema Sift",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "popup.html?surface=panel"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "scripting",
+    "sidePanel",
+    "storage"
+  ]
+}

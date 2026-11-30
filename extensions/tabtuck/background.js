@@ -1,0 +1,969 @@
+const ALARM_NAME = "sleepyglass-idle-sweep";
+const AUTO_SLEEP_ARMED_AT_KEY = "autoSleepArmedAt";
+const SUSPEND_PAGE = chrome.runtime.getURL("suspended.html");
+const SLEEP_SURFACE_READY_PREFIX = "sleepyglass-surface-ready:";
+const VIDEO_STATE_PREFIX = "sleepyglass-video:";
+const LAST_ACTIVE_KEY = "lastActiveAt";
+const ACTIVE_BY_WINDOW_KEY = "activeTabByWindow";
+const SLEEPING_ICON = chrome.runtime.getURL("icons/sleeping-32.png");
+// A glass page whose moon icon never lands is still discarded after this long.
+const UNTAGGED_DISCARD_GRACE_MS = 60_000;
+
+const DEFAULTS = {
+  autoSleep: true,
+  idleMinutes: 30,
+  deepSleep: true,
+  protectPinned: true,
+  protectAudio: true,
+  protectVideo: true,
+  allowlist: [],
+};
+
+async function getSettings() {
+  const stored = await chrome.storage.local.get(DEFAULTS);
+  const settings = { ...DEFAULTS, ...stored };
+  settings.allowlist = [
+    ...new Set(
+      (Array.isArray(settings.allowlist) ? settings.allowlist : [])
+        .map(normalizeDomain)
+        .filter(Boolean)
+    ),
+  ].sort();
+  return settings;
+}
+
+async function getAutoSleepArmedAt() {
+  const stored = await chrome.storage.session.get(AUTO_SLEEP_ARMED_AT_KEY);
+  const armedAt = stored[AUTO_SLEEP_ARMED_AT_KEY];
+  if (Number.isFinite(armedAt) && armedAt > 0) return armedAt;
+  return resetAutoSleepCountdown();
+}
+
+async function resetAutoSleepCountdown() {
+  const armedAt = Date.now();
+  await chrome.storage.session.set({ [AUTO_SLEEP_ARMED_AT_KEY]: armedAt });
+  return armedAt;
+}
+
+async function getDirtyTabs() {
+  const { dirtyTabs = {} } = await chrome.storage.session.get("dirtyTabs");
+  return dirtyTabs;
+}
+
+async function setDirty(tabId, dirty) {
+  const dirtyTabs = await getDirtyTabs();
+  if (dirty) dirtyTabs[tabId] = true;
+  else delete dirtyTabs[tabId];
+  await chrome.storage.session.set({ dirtyTabs });
+}
+
+async function forgetDirtyTab(tabId) {
+  const dirtyTabs = await getDirtyTabs();
+  if (!(tabId in dirtyTabs)) return;
+  delete dirtyTabs[tabId];
+  await chrome.storage.session.set({ dirtyTabs });
+}
+
+async function getVideoTabs() {
+  const stored = await chrome.storage.session.get(null);
+  const videoTabs = {};
+  for (const [key, value] of Object.entries(stored)) {
+    if (!key.startsWith(VIDEO_STATE_PREFIX) || !value) continue;
+    const tabId = Number(key.slice(VIDEO_STATE_PREFIX.length));
+    if (Number.isInteger(tabId)) videoTabs[tabId] = true;
+  }
+  return videoTabs;
+}
+
+async function setVideo(tabId, hasVideo) {
+  const key = `${VIDEO_STATE_PREFIX}${tabId}`;
+  if (hasVideo) await chrome.storage.session.set({ [key]: true });
+  else await chrome.storage.session.remove(key);
+}
+
+async function forgetVideoTab(tabId) {
+  await chrome.storage.session.remove(`${VIDEO_STATE_PREFIX}${tabId}`);
+}
+
+async function sleepSurfaceReadyAt(tabId) {
+  const key = `${SLEEP_SURFACE_READY_PREFIX}${tabId}`;
+  const stored = await chrome.storage.session.get(key);
+  const value = stored[key];
+  if (value === true) return 1;
+  return Number.isFinite(value) ? value : 0;
+}
+
+async function setSleepSurfaceReady(tabId, ready) {
+  const key = `${SLEEP_SURFACE_READY_PREFIX}${tabId}`;
+  if (ready) await chrome.storage.session.set({ [key]: Date.now() });
+  else await chrome.storage.session.remove(key);
+}
+
+async function getLastActive() {
+  const { [LAST_ACTIVE_KEY]: lastActive = {} } =
+    await chrome.storage.session.get(LAST_ACTIVE_KEY);
+  return lastActive;
+}
+
+async function stampLastActive(tabIds, at = Date.now()) {
+  const ids = tabIds.filter(Number.isInteger);
+  if (!ids.length) return;
+  const lastActive = await getLastActive();
+  for (const id of ids) lastActive[id] = at;
+  await chrome.storage.session.set({ [LAST_ACTIVE_KEY]: lastActive });
+}
+
+async function forgetLastActive(tabId) {
+  const lastActive = await getLastActive();
+  if (!(tabId in lastActive)) return;
+  delete lastActive[tabId];
+  await chrome.storage.session.set({ [LAST_ACTIVE_KEY]: lastActive });
+}
+
+// Chrome's tab.lastAccessed only moves when a tab becomes active, so a tab
+// used for an hour would look idle the moment you leave it. Record when each
+// tab stops being the active tab of its window instead.
+async function noteTabActivated(tabId, windowId) {
+  const { [ACTIVE_BY_WINDOW_KEY]: activeByWindow = {} } =
+    await chrome.storage.session.get(ACTIVE_BY_WINDOW_KEY);
+  const previous = activeByWindow[windowId];
+  activeByWindow[windowId] = tabId;
+  await chrome.storage.session.set({ [ACTIVE_BY_WINDOW_KEY]: activeByWindow });
+  await stampLastActive(previous === undefined ? [tabId] : [previous, tabId]);
+}
+
+async function getSleepRecords() {
+  const { sleepRecords = {} } = await chrome.storage.local.get("sleepRecords");
+  return sleepRecords;
+}
+
+async function saveSleepRecord(key, record) {
+  const sleepRecords = await getSleepRecords();
+  sleepRecords[key] = record;
+  await chrome.storage.local.set({ sleepRecords });
+}
+
+async function removeSleepRecord(key) {
+  if (!key) return;
+  const sleepRecords = await getSleepRecords();
+  if (!(key in sleepRecords)) return;
+  delete sleepRecords[key];
+  await chrome.storage.local.set({ sleepRecords });
+}
+
+async function removeSleepRecordsForTab(tabId) {
+  const sleepRecords = await getSleepRecords();
+  let changed = false;
+  for (const [key, record] of Object.entries(sleepRecords)) {
+    if (record.tabId === tabId) {
+      delete sleepRecords[key];
+      changed = true;
+    }
+  }
+  if (changed) await chrome.storage.local.set({ sleepRecords });
+}
+
+async function getShelfRecords() {
+  const { shelfRecords = [] } = await chrome.storage.local.get("shelfRecords");
+  return shelfRecords;
+}
+
+async function setShelfRecords(shelfRecords) {
+  await chrome.storage.local.set({ shelfRecords });
+}
+
+function isWebUrl(url) {
+  return /^https?:\/\//i.test(url || "");
+}
+
+function isSleepingUrl(url) {
+  return Boolean(url?.startsWith(SUSPEND_PAGE));
+}
+
+function isTaggedFavicon(url) {
+  return url === SLEEPING_ICON || /^data:image\/png[;,]/i.test(url || "");
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function normalizeDomain(value) {
+  const candidate = String(value || "").trim().toLowerCase();
+  if (!candidate) return "";
+
+  try {
+    const parsed = new URL(
+      candidate.includes("://") ? candidate : `https://${candidate}`
+    );
+    return parsed.hostname.replace(/^www\./, "").replace(/\.$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function sleepKeyFromUrl(url) {
+  try {
+    return new URL(url).searchParams.get("key") || "";
+  } catch {
+    return "";
+  }
+}
+
+function fallbackDetailsFromUrl(url) {
+  try {
+    const params = new URL(url).searchParams;
+    return {
+      url: params.get("uri") || "",
+      title: params.get("title") || "",
+      favicon: params.get("favicon") || "",
+    };
+  } catch {
+    return { url: "", title: "", favicon: "" };
+  }
+}
+
+function originalUrlForTab(tab) {
+  return isSleepingUrl(tab?.url)
+    ? fallbackDetailsFromUrl(tab.url).url
+    : tab?.url || "";
+}
+
+function isAllowlisted(url, allowlist) {
+  const host = normalizeDomain(hostOf(url));
+  return allowlist.some(
+    (domain) => host === domain || host.endsWith(`.${domain}`)
+  );
+}
+
+function protectionReason(
+  tab,
+  settings,
+  dirtyTabs,
+  videoTabs,
+  { allowActive = false } = {}
+) {
+  if (!tab?.id) return "This tab is unavailable";
+  if (isSleepingUrl(tab.url)) return "Already sleeping";
+  if (!allowActive && tab.active) return "Currently in use";
+  if (!isWebUrl(tab.url)) return "Chrome pages cannot sleep";
+  if (tab.status === "loading") return "Still loading";
+  if (settings.protectPinned && tab.pinned) return "Pinned tab";
+  if (settings.protectAudio && tab.audible) return "Playing audio";
+  if (settings.protectVideo && videoTabs[tab.id]) return "Video in progress";
+  if (dirtyTabs[tab.id]) return "Unsaved form changes";
+  if (isAllowlisted(tab.url, settings.allowlist)) return "Kept awake for this site";
+  return "";
+}
+
+function buildSleepUrl(tab, key) {
+  const params = new URLSearchParams({
+    key,
+    uri: tab.url,
+    title: (tab.title || hostOf(tab.url) || "Sleeping tab").slice(0, 300),
+  });
+  if (tab.favIconUrl && tab.favIconUrl.length <= 4096) {
+    params.set("favicon", tab.favIconUrl);
+  }
+  return `${SUSPEND_PAGE}?${params.toString()}`;
+}
+
+async function parkTab(tab) {
+  const key = crypto.randomUUID();
+  const record = {
+    tabId: tab.id,
+    url: tab.url,
+    title: tab.title || hostOf(tab.url) || "Sleeping tab",
+    favicon: tab.favIconUrl || "",
+    sleptAt: Date.now(),
+  };
+
+  await saveSleepRecord(key, record);
+  try {
+    await setSleepSurfaceReady(tab.id, false);
+    await chrome.tabs.update(tab.id, { url: buildSleepUrl(tab, key) });
+    await Promise.all([setDirty(tab.id, false), setVideo(tab.id, false)]);
+    return true;
+  } catch {
+    await Promise.all([
+      removeSleepRecord(key),
+      setSleepSurfaceReady(tab.id, false),
+    ]);
+    return false;
+  }
+}
+
+async function deepSleepTab(tab) {
+  if (
+    !isSleepingUrl(tab.url) ||
+    tab.active ||
+    tab.discarded ||
+    tab.status !== "complete"
+  ) {
+    return false;
+  }
+  const readyAt = await sleepSurfaceReadyAt(tab.id);
+  if (!readyAt) return false;
+  // Chrome keeps showing the icon a page had when it was discarded, so wait
+  // until the moon-tagged favicon has registered on the tab.
+  if (
+    !isTaggedFavicon(tab.favIconUrl) &&
+    Date.now() - readyAt < UNTAGGED_DISCARD_GRACE_MS
+  ) {
+    return false;
+  }
+  try {
+    const discarded = await chrome.tabs.discard(tab.id);
+    return Boolean(discarded?.discarded);
+  } catch {
+    return false;
+  }
+}
+
+async function deepSleepAllParked(windowId) {
+  const tabs = await chrome.tabs.query(
+    windowId === undefined ? {} : { windowId }
+  );
+  let count = 0;
+  for (const tab of tabs) {
+    if (await deepSleepTab(tab)) count += 1;
+  }
+  await refreshBadge();
+  return count;
+}
+
+async function sleepTabs(tabs, { idleOnly = false } = {}) {
+  const settings = await getSettings();
+  const dirtyTabs = await getDirtyTabs();
+  const videoTabs = await getVideoTabs();
+  const autoSleepArmedAt = idleOnly ? await getAutoSleepArmedAt() : 0;
+  const lastActive = idleOnly ? await getLastActive() : {};
+  const cutoff = Date.now() - settings.idleMinutes * 60_000;
+  let count = 0;
+
+  for (const tab of tabs) {
+    if (protectionReason(tab, settings, dirtyTabs, videoTabs)) continue;
+    const lastActivity = Math.max(
+      tab.lastAccessed ?? 0,
+      lastActive[tab.id] ?? 0,
+      autoSleepArmedAt
+    );
+    if (idleOnly && lastActivity > cutoff) continue;
+    if (await parkTab(tab)) count += 1;
+  }
+
+  await refreshBadge();
+  return count;
+}
+
+async function sleepCurrentTab(tabId) {
+  const [tab, settings, dirtyTabs, videoTabs] = await Promise.all([
+    chrome.tabs.get(tabId),
+    getSettings(),
+    getDirtyTabs(),
+    getVideoTabs(),
+  ]);
+  const reason = protectionReason(tab, settings, dirtyTabs, videoTabs, {
+    allowActive: true,
+  });
+  if (reason) return { slept: false, reason };
+
+  const slept = await parkTab(tab);
+  await refreshBadge();
+  return {
+    slept,
+    reason: slept ? "" : "Chrome could not park this tab",
+  };
+}
+
+async function detailsForSleepingTab(tab) {
+  const key = sleepKeyFromUrl(tab.url);
+  const records = await getSleepRecords();
+  return {
+    key,
+    ...(records[key] || fallbackDetailsFromUrl(tab.url)),
+  };
+}
+
+async function restoreTab(tab, { activate = false } = {}) {
+  if (!isSleepingUrl(tab?.url)) return false;
+  const details = await detailsForSleepingTab(tab);
+  if (!details.url || !isWebUrl(details.url)) return false;
+
+  try {
+    if (activate) {
+      await chrome.windows.update(tab.windowId, { focused: true });
+      await chrome.tabs.update(tab.id, { active: true });
+    }
+    await chrome.tabs.update(tab.id, { url: details.url });
+    await removeSleepRecord(details.key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function wakeTab(tabId) {
+  return restoreTab(await chrome.tabs.get(tabId), { activate: true });
+}
+
+async function wakeAll() {
+  const tabs = (await chrome.tabs.query({})).filter((tab) =>
+    isSleepingUrl(tab.url)
+  );
+  let count = 0;
+  for (const tab of tabs) {
+    if (await restoreTab(tab)) count += 1;
+  }
+  await refreshBadge();
+  return count;
+}
+
+async function stashSleepingTabs() {
+  const tabs = (await chrome.tabs.query({})).filter((tab) =>
+    isSleepingUrl(tab.url)
+  );
+  let shelfRecords = await getShelfRecords();
+  let count = 0;
+
+  for (const tab of tabs) {
+    const details = await detailsForSleepingTab(tab);
+    if (!details.url || !isWebUrl(details.url)) continue;
+
+    const item = {
+      id: crypto.randomUUID(),
+      url: details.url,
+      title: details.title || hostOf(details.url) || "Saved tab",
+      favicon: details.favicon || "",
+      savedAt: Date.now(),
+    };
+    shelfRecords = [item, ...shelfRecords];
+    await setShelfRecords(shelfRecords);
+
+    try {
+      await chrome.tabs.remove(tab.id);
+      await removeSleepRecord(details.key);
+      count += 1;
+    } catch {
+      shelfRecords = shelfRecords.filter((record) => record.id !== item.id);
+      await setShelfRecords(shelfRecords);
+    }
+  }
+
+  await refreshBadge();
+  return count;
+}
+
+async function openShelfItem(itemId) {
+  const shelfRecords = await getShelfRecords();
+  const item = shelfRecords.find((record) => record.id === itemId);
+  if (!item) return false;
+
+  try {
+    await chrome.tabs.create({ url: item.url, active: true });
+    await setShelfRecords(
+      shelfRecords.filter((record) => record.id !== itemId)
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function openAllShelfItems() {
+  let shelfRecords = await getShelfRecords();
+  let count = 0;
+
+  for (const item of [...shelfRecords].reverse()) {
+    try {
+      await chrome.tabs.create({ url: item.url, active: false });
+      shelfRecords = shelfRecords.filter((record) => record.id !== item.id);
+      await setShelfRecords(shelfRecords);
+      count += 1;
+    } catch {
+      // Keep records that Chrome could not reopen.
+    }
+  }
+
+  return count;
+}
+
+async function reloadSleepingPages() {
+  const tabs = await chrome.tabs.query({ discarded: true });
+  for (const tab of tabs) {
+    if (!isSleepingUrl(tab.url)) continue;
+    try {
+      await chrome.tabs.reload(tab.id);
+    } catch {
+      // A tab can disappear while settings are changing.
+    }
+  }
+}
+
+async function setDomainAllowed(value, allowed) {
+  const domain = normalizeDomain(value);
+  if (!domain) return "";
+
+  const settings = await getSettings();
+  const next = new Set(settings.allowlist);
+  if (allowed) next.add(domain);
+  else next.delete(domain);
+  await chrome.storage.local.set({ allowlist: [...next].sort() });
+  return domain;
+}
+
+async function setSiteAllowed(url, allowed) {
+  return setDomainAllowed(hostOf(url), allowed);
+}
+
+async function buildSnapshot() {
+  const [tabs, settings, dirtyTabs, videoTabs, records, shelfRecords] =
+    await Promise.all([
+      chrome.tabs.query({}),
+      getSettings(),
+      getDirtyTabs(),
+      getVideoTabs(),
+      getSleepRecords(),
+      getShelfRecords(),
+    ]);
+  const [current] = await chrome.tabs.query({
+    active: true,
+    lastFocusedWindow: true,
+  });
+  const sleeping = tabs.filter((tab) => isSleepingUrl(tab.url));
+  const eligible = tabs.filter(
+    (tab) => !protectionReason(tab, settings, dirtyTabs, videoTabs)
+  );
+  const currentReason = current
+    ? protectionReason(current, settings, dirtyTabs, videoTabs, {
+        allowActive: true,
+      })
+    : "No active tab";
+  const sleepingTabs = sleeping.map((tab) => {
+    const key = sleepKeyFromUrl(tab.url);
+    const details = records[key] || fallbackDetailsFromUrl(tab.url);
+    return {
+      id: tab.id,
+      title: details.title || "Sleeping tab",
+      url: details.url || "",
+      favicon: details.favicon || "",
+      deep: tab.discarded,
+    };
+  });
+
+  return {
+    settings,
+    totals: {
+      total: tabs.length,
+      sleeping: sleeping.length,
+      deep: sleeping.filter((tab) => tab.discarded).length,
+      eligible: eligible.length,
+      protected: tabs.length - sleeping.length - eligible.length,
+      shelf: shelfRecords.length,
+    },
+    current: current
+      ? {
+          id: current.id,
+          host: hostOf(originalUrlForTab(current)),
+          allowlisted: isAllowlisted(
+            originalUrlForTab(current),
+            settings.allowlist
+          ),
+          canSleep: !currentReason,
+          reason: currentReason,
+        }
+      : null,
+    sleepingTabs,
+    shelfTabs: [...shelfRecords].sort((a, b) => b.savedAt - a.savedAt),
+  };
+}
+
+async function refreshBadge() {
+  const tabs = await chrome.tabs.query({});
+  // pendingUrl: a tab parked a moment ago still reports its old url until the
+  // navigation commits, which made the count miss just-slept tabs.
+  const sleeping = tabs.filter((tab) =>
+    isSleepingUrl(tab.pendingUrl || tab.url)
+  );
+  await chrome.action.setBadgeBackgroundColor({ color: "#547AF7" });
+  await chrome.action.setBadgeText({
+    text: sleeping.length ? String(sleeping.length) : "",
+  });
+  await chrome.action.setTitle({
+    title: sleeping.length
+      ? `TabTuck · ${sleeping.length} tab${sleeping.length === 1 ? "" : "s"} sleeping`
+      : "TabTuck · No tabs sleeping",
+  });
+}
+
+async function reconcileAlarm() {
+  const { autoSleep } = await getSettings();
+  const alarm = await chrome.alarms.get(ALARM_NAME);
+  if (autoSleep && !alarm) {
+    await chrome.alarms.create(ALARM_NAME, { periodInMinutes: 1 });
+  } else if (!autoSleep && alarm) {
+    await chrome.alarms.clear(ALARM_NAME);
+  }
+}
+
+async function reconcileSleepRecords() {
+  const [tabs, records] = await Promise.all([
+    chrome.tabs.query({}),
+    getSleepRecords(),
+  ]);
+  const live = new Map();
+  for (const tab of tabs) {
+    const key = sleepKeyFromUrl(tab.url);
+    if (key) live.set(key, tab.id);
+  }
+
+  let changed = false;
+  for (const [key, record] of Object.entries(records)) {
+    if (!live.has(key)) {
+      delete records[key];
+      changed = true;
+    } else if (record.tabId !== live.get(key)) {
+      record.tabId = live.get(key);
+      changed = true;
+    }
+  }
+  if (changed) await chrome.storage.local.set({ sleepRecords: records });
+}
+
+async function buildMenus() {
+  const menuIds = ["sleep-current", "sleep-others", "keep-site-awake"];
+  await Promise.allSettled(
+    menuIds.map((menuItemId) => chrome.contextMenus.remove(menuItemId))
+  );
+  chrome.contextMenus.create({
+    id: "sleep-current",
+    title: "Sleep this tab",
+    contexts: ["page"],
+  });
+  chrome.contextMenus.create({
+    id: "sleep-others",
+    title: "Sleep other tabs in this window",
+    contexts: ["page"],
+  });
+  chrome.contextMenus.create({
+    id: "keep-site-awake",
+    title: "Keep this site awake",
+    contexts: ["page"],
+    documentUrlPatterns: ["http://*/*", "https://*/*"],
+  });
+}
+
+chrome.runtime.onInstalled.addListener(async () => {
+  await resetAutoSleepCountdown();
+  await reconcileAlarm();
+  await reconcileSleepRecords();
+  await buildMenus();
+  await refreshBadge();
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  await resetAutoSleepCountdown();
+  await reconcileAlarm();
+  await reconcileSleepRecords();
+  await buildMenus();
+  await refreshBadge();
+});
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== ALARM_NAME) return;
+  const settings = await getSettings();
+  const tabs = await chrome.tabs.query({});
+
+  await stampLastActive(tabs.filter((tab) => tab.active).map((tab) => tab.id));
+
+  if (settings.deepSleep) {
+    for (const tab of tabs) {
+      if (isSleepingUrl(tab.url)) await deepSleepTab(tab);
+    }
+  }
+  if (settings.autoSleep) await sleepTabs(tabs, { idleOnly: true });
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.autoSleep) reconcileAlarm();
+});
+
+chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
+  await noteTabActivated(tabId, windowId);
+  const { deepSleep } = await getSettings();
+  if (!deepSleep) return;
+  await deepSleepAllParked(windowId);
+});
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (
+    changeInfo.status === "loading" &&
+    isSleepingUrl(changeInfo.url || tab.url)
+  ) {
+    await setSleepSurfaceReady(tabId, false);
+  }
+
+  if (changeInfo.status === "loading" && !isSleepingUrl(changeInfo.url)) {
+    await Promise.all([
+      setDirty(tabId, false),
+      setVideo(tabId, false),
+      setSleepSurfaceReady(tabId, false),
+    ]);
+  }
+
+  if (changeInfo.url && !isSleepingUrl(changeInfo.url)) {
+    await removeSleepRecordsForTab(tabId);
+  }
+
+  if (
+    (changeInfo.status === "complete" || changeInfo.favIconUrl) &&
+    isSleepingUrl(tab.url)
+  ) {
+    const { deepSleep } = await getSettings();
+    if (deepSleep) await deepSleepTab(tab);
+  }
+
+  if (
+    changeInfo.discarded !== undefined ||
+    changeInfo.url !== undefined ||
+    changeInfo.status === "complete"
+  ) {
+    await refreshBadge();
+  }
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await Promise.all([
+    forgetDirtyTab(tabId),
+    forgetVideoTab(tabId),
+    setSleepSurfaceReady(tabId, false),
+    removeSleepRecordsForTab(tabId),
+    forgetLastActive(tabId),
+  ]);
+  await refreshBadge();
+});
+
+// Discarding can give a tab a new id; keep the sleep record pointing at it so
+// leaving the tab by hand still cleans the record up.
+chrome.tabs.onReplaced.addListener(async (addedTabId, removedTabId) => {
+  const sleepRecords = await getSleepRecords();
+  let changed = false;
+  for (const record of Object.values(sleepRecords)) {
+    if (record.tabId === removedTabId) {
+      record.tabId = addedTabId;
+      changed = true;
+    }
+  }
+  if (changed) await chrome.storage.local.set({ sleepRecords });
+  await Promise.all([
+    forgetDirtyTab(removedTabId),
+    forgetVideoTab(removedTabId),
+    setSleepSurfaceReady(removedTabId, false),
+    forgetLastActive(removedTabId),
+  ]);
+});
+
+chrome.commands.onCommand.addListener(async (command) => {
+  const [tab] = await chrome.tabs.query({
+    active: true,
+    lastFocusedWindow: true,
+  });
+  if (!tab) return;
+
+  if (command === "sleep-current") {
+    await sleepCurrentTab(tab.id);
+  } else if (command === "sleep-others") {
+    const tabs = await chrome.tabs.query({ windowId: tab.windowId });
+    await sleepTabs(tabs);
+  }
+});
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (!tab?.id) return;
+  if (info.menuItemId === "sleep-current") {
+    await sleepCurrentTab(tab.id);
+  } else if (info.menuItemId === "sleep-others") {
+    const tabs = await chrome.tabs.query({ windowId: tab.windowId });
+    await sleepTabs(tabs);
+  } else if (info.menuItemId === "keep-site-awake") {
+    await setSiteAllowed(originalUrlForTab(tab), true);
+  }
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  (async () => {
+    if (message.type === "formDirty") {
+      if (sender.tab?.id) await setDirty(sender.tab.id, Boolean(message.dirty));
+      return { ok: true };
+    }
+
+    if (message.type === "videoState") {
+      if (sender.tab?.id) {
+        await setVideo(sender.tab.id, Boolean(message.hasVideo));
+      }
+      return { ok: true };
+    }
+
+    if (message.type === "snapshot") {
+      return { ok: true, ...(await buildSnapshot()) };
+    }
+
+    if (message.type === "getSleepDetails") {
+      if (!sender.tab) return { ok: false, error: "No sleeping tab" };
+      const details = await detailsForSleepingTab(sender.tab);
+      return { ok: Boolean(details.url), details };
+    }
+
+    if (message.type === "sleepSurfaceReady") {
+      if (!sender.tab?.id || !isSleepingUrl(sender.tab.url)) {
+        return { ok: false, error: "No sleeping tab" };
+      }
+      await setSleepSurfaceReady(sender.tab.id, true);
+      const { deepSleep } = await getSettings();
+      if (deepSleep) {
+        const tab = await chrome.tabs.get(sender.tab.id);
+        await deepSleepTab(tab);
+      }
+      return { ok: true };
+    }
+
+    if (message.type === "wakeMe") {
+      if (!sender.tab) return { ok: false, error: "No sleeping tab" };
+      return { ok: true, woke: await restoreTab(sender.tab) };
+    }
+
+    if (message.type === "wakeAndKeep") {
+      if (!sender.tab) return { ok: false, error: "No sleeping tab" };
+      const details = await detailsForSleepingTab(sender.tab);
+      if (details.url) await setSiteAllowed(details.url, true);
+      return { ok: true, woke: await restoreTab(sender.tab) };
+    }
+
+    if (message.type === "saveSettings") {
+      const previous = await getSettings();
+      const patch = {};
+      if (typeof message.settings?.autoSleep === "boolean") {
+        patch.autoSleep = message.settings.autoSleep;
+      }
+      if (typeof message.settings?.deepSleep === "boolean") {
+        patch.deepSleep = message.settings.deepSleep;
+      }
+      if ([10, 15, 30, 60, 120, 240].includes(message.settings?.idleMinutes)) {
+        patch.idleMinutes = message.settings.idleMinutes;
+      }
+      if (typeof message.settings?.protectPinned === "boolean") {
+        patch.protectPinned = message.settings.protectPinned;
+      }
+      if (typeof message.settings?.protectAudio === "boolean") {
+        patch.protectAudio = message.settings.protectAudio;
+      }
+      if (typeof message.settings?.protectVideo === "boolean") {
+        patch.protectVideo = message.settings.protectVideo;
+      }
+      await chrome.storage.local.set(patch);
+      if (
+        (!previous.autoSleep && patch.autoSleep === true) ||
+        (Number.isFinite(patch.idleMinutes) &&
+          patch.idleMinutes !== previous.idleMinutes)
+      ) {
+        await resetAutoSleepCountdown();
+      }
+      await reconcileAlarm();
+      if (previous.deepSleep && patch.deepSleep === false) {
+        await reloadSleepingPages();
+      } else if (!previous.deepSleep && patch.deepSleep === true) {
+        await deepSleepAllParked();
+      }
+      return { ok: true };
+    }
+
+    if (message.type === "sleepCurrent") {
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+      return tab
+        ? { ok: true, ...(await sleepCurrentTab(tab.id)) }
+        : { ok: true, slept: false, reason: "No active tab" };
+    }
+
+    if (message.type === "sleepOthers") {
+      const [active] = await chrome.tabs.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+      if (!active) return { ok: true, count: 0 };
+      const tabs = await chrome.tabs.query({ windowId: active.windowId });
+      return { ok: true, count: await sleepTabs(tabs) };
+    }
+
+    if (message.type === "wakeTab") {
+      return { ok: true, woke: await wakeTab(message.tabId) };
+    }
+
+    if (message.type === "wakeAll") {
+      return { ok: true, count: await wakeAll() };
+    }
+
+    if (message.type === "stashSleeping") {
+      return { ok: true, count: await stashSleepingTabs() };
+    }
+
+    if (message.type === "openShelfItem") {
+      return { ok: true, opened: await openShelfItem(message.itemId) };
+    }
+
+    if (message.type === "openAllShelf") {
+      return { ok: true, count: await openAllShelfItems() };
+    }
+
+    if (message.type === "setSiteAllowed") {
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+      const host = tab
+        ? await setSiteAllowed(
+            originalUrlForTab(tab),
+            Boolean(message.allowed)
+          )
+        : "";
+      return { ok: true, host };
+    }
+
+    if (message.type === "setDomainAllowed") {
+      const domain = await setDomainAllowed(
+        message.domain,
+        Boolean(message.allowed)
+      );
+      return {
+        ok: Boolean(domain),
+        domain,
+        error: domain ? "" : "Enter a valid website domain",
+      };
+    }
+
+    return { ok: false, error: "Unknown message" };
+  })()
+    .then(sendResponse)
+    .catch((error) =>
+      sendResponse({ ok: false, error: error?.message || "Unexpected error" })
+    );
+  return true;
+});
+
+reconcileAlarm();
+reconcileSleepRecords();
+refreshBadge();
+importScripts("sidepanel-controller.js");
+
+setupExtensionSurface({
+  appName: "TabTuck",
+  panelPath: "popup.html?surface=panel",
+  popupPath: "popup.html",
+  defaultOpenInSidePanel: false
+});

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pacenote report</title>
+    <link rel="stylesheet" href="report.css" />
+  </head>
+  <body>
+    <div class="toolbar" role="region" aria-label="Report actions">
+      <div class="toolbar-inner">
+        <div class="toolbar-brand">
+          <img src="icons/icon48.png" alt="" width="28" height="28" />
+          <div>
+            <b>Pacenote report</b>
+            <small>Click any highlighted text to edit it before saving</small>
+          </div>
+        </div>
+        <label class="author">
+          <span>Prepared by</span>
+          <input id="author" type="text" maxlength="80" placeholder="Your name or agency" />
+        </label>
+        <label class="toggle" title="Include the request waterfalls in the PDF">
+          <input id="show-waterfalls" type="checkbox" checked />
+          Waterfalls
+        </label>
+        <button class="save" id="print" type="button">Save as PDF</button>
+      </div>
+    </div>
+
+    <article class="report" id="report" aria-live="polite">
+      <p class="loading">Building report…</p>
+    </article>
+
+    <script src="compare.js"></script>
+    <script src="field.js"></script>
+    <script src="wpt.js"></script>
+    <script src="sources.js"></script>
+    <script src="store.js"></script>
+    <script src="report.js"></script>
+  </body>
+</html>

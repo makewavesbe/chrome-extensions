@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Extension Clinic — Extension Risk Audit",
+  "version": "0.2.1",
+  "minimum_chrome_version": "142",
+  "description": "Audits your installed extensions for broad permissions and site access, and runs a guided isolation test — all locally, without reading page content.",
+  "permissions": [
+    "management",
+    "activeTab", "tabs",
+    "contextMenus",
+    "sidePanel",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Open Extension Clinic",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "popup.html?surface=panel"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

@@ -1,0 +1,7 @@
+/* Clinic-specific overrides; popup.css stays a verbatim family copy.
+   Page Signals opens its utility bar with the score ring, which brings its
+   own inset — Clinic starts with plain text, so it needs breathing room. */
+
+.utility-bar {
+  padding: 4px 5px 4px 13px;
+}

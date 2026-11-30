@@ -1,0 +1,153 @@
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.data-types {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.data-types:disabled {
+  opacity: 0.55;
+}
+
+.data-row {
+  display: grid;
+  min-height: 56px;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px 7px 7px;
+  border-radius: 15px;
+  cursor: pointer;
+  transition-property: background-color, box-shadow, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.data-row:hover {
+  background: var(--glass-strong);
+}
+
+.data-row:active {
+  transform: scale(0.98);
+}
+
+.check-wrap {
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+}
+
+.check-wrap input {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.checkmark {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--control);
+  transition-property: background-color, border-color, box-shadow, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.checkmark::after {
+  width: 8px;
+  height: 4px;
+  border-bottom: 2px solid white;
+  border-left: 2px solid white;
+  content: "";
+  opacity: 0;
+  transform: translateY(-1px) rotate(-45deg) scale(0.4);
+  transition-property: opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.check-wrap input:checked + .checkmark {
+  border-color: transparent;
+  background: linear-gradient(135deg, #6e8efa, #345be9);
+  box-shadow: 0 6px 14px rgba(52, 91, 233, 0.24);
+}
+
+.check-wrap input:checked + .checkmark::after {
+  opacity: 1;
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+
+.check-wrap input:focus-visible + .checkmark {
+  outline: 3px solid color-mix(in srgb, var(--accent) 72%, white);
+  outline-offset: 2px;
+}
+
+.data-copy {
+  min-width: 0;
+}
+
+.data-copy b,
+.data-copy small {
+  display: block;
+}
+
+.data-copy b {
+  font-size: 11px;
+}
+
+.data-copy small {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warning {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, var(--glass-strong));
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.warning[hidden] {
+  display: none;
+}
+
+.actions {
+  margin-top: 9px;
+}
+
+.actions .button-primary {
+  flex: 1;
+}
+
+.actions .button-secondary {
+  flex: 0 0 auto;
+}
