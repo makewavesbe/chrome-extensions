@@ -6,6 +6,7 @@
   "description": "Tucks away idle tabs on a visible wake page, then discards them to reduce Chrome memory and background power use.",
   "permissions": [
     "tabs",
+    "scripting",
     "storage",
     "alarms",
     "contextMenus",

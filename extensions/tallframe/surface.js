@@ -29,7 +29,14 @@
         if (!Number.isInteger(message?.windowId)) return;
         currentWindowId.then((id) => {
           try {
-            port.postMessage({ panelHere: id === message.windowId });
+            // A panel that Chrome keeps alive behind another extension's
+            // panel is not "here": stepping aside for it would make the
+            // click look like it did nothing.
+            port.postMessage({
+              panelHere:
+                id === message.windowId &&
+                document.visibilityState === "visible"
+            });
           } catch {
             // The popup is already gone.
           }

@@ -905,12 +905,35 @@ async function buildMenus() {
   });
 }
 
+// Tabs that were open before an install, update or reload never got this
+// version's forms.js, so they could not sleep until reloaded by hand. Run it
+// in them now; each tab then reports like a freshly loaded one.
+async function recheckOpenTabs() {
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"], discarded: false });
+  } catch {
+    return;
+  }
+  await Promise.allSettled(
+    tabs
+      .filter((tab) => Number.isInteger(tab.id) && tab.status === "complete")
+      .map((tab) =>
+        chrome.scripting.executeScript({
+          target: { tabId: tab.id, allFrames: true },
+          files: ["forms.js"],
+        })
+      )
+  );
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
   // Content scripts in tabs that were open before this install, update or
   // reload are cut off from the new worker; those tabs must report again.
   await withLock("checkedTabs", () =>
     chrome.storage.session.remove("checkedTabs")
   );
+  await recheckOpenTabs();
   await resetAutoSleepCountdown();
   await reconcileAlarm();
   await reconcileSleepRecords();
