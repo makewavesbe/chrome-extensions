@@ -77,27 +77,31 @@
 
       context.drawImage(drawable.source, 0, 0, faviconSize, faviconSize);
 
-      const badgeX = 25;
-      const badgeY = 7;
-      context.fillStyle = "#f8fbff";
-      context.beginPath();
-      context.arc(badgeX, badgeY, 7, 0, Math.PI * 2);
-      context.fill();
-
-      context.fillStyle = "#122242";
-      context.beginPath();
-      context.arc(badgeX, badgeY, 5.5, 0, Math.PI * 2);
-      context.fill();
-
-      context.fillStyle = "#ffffff";
-      context.beginPath();
-      context.arc(badgeX - 1.1, badgeY + 0.2, 3.2, 0, Math.PI * 2);
-      context.fill();
-
-      context.fillStyle = "#122242";
-      context.beginPath();
-      context.arc(badgeX + 0.6, badgeY - 1, 3.15, 0, Math.PI * 2);
-      context.fill();
+      // A bare crescent in TabTuck's indigo over the bottom-right corner, with
+      // a white edge so it stays readable on any site icon.
+      const moonSize = 22;
+      const moon = (colour) => {
+        const layer = document.createElement("canvas");
+        layer.width = moonSize;
+        layer.height = moonSize;
+        const pen = layer.getContext("2d");
+        pen.fillStyle = colour;
+        pen.beginPath();
+        pen.arc(moonSize * 0.46, moonSize * 0.54, moonSize * 0.42, 0, Math.PI * 2);
+        pen.fill();
+        pen.globalCompositeOperation = "destination-out";
+        pen.beginPath();
+        pen.arc(moonSize * 0.68, moonSize * 0.34, moonSize * 0.36, 0, Math.PI * 2);
+        pen.fill();
+        return layer;
+      };
+      const moonX = faviconSize - moonSize + 1;
+      const moonY = faviconSize - moonSize + 1;
+      const edge = moon("#ffffff");
+      for (const [dx, dy] of [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5], [-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) {
+        context.drawImage(edge, moonX + dx, moonY + dy);
+      }
+      context.drawImage(moon("#5b5bd6"), moonX, moonY);
 
       return canvas.toDataURL("image/png");
     } finally {

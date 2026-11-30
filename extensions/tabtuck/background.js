@@ -785,7 +785,7 @@ async function refreshBadge() {
   const sleeping = tabs.filter((tab) =>
     isSleepingUrl(tab.pendingUrl || tab.url)
   );
-  await chrome.action.setBadgeBackgroundColor({ color: "#547AF7" });
+  await chrome.action.setBadgeBackgroundColor({ color: "#5b5bd6" });
   await chrome.action.setBadgeText({
     text: sleeping.length ? String(sleeping.length) : "",
   });
