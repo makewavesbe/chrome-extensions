@@ -25,13 +25,14 @@
         <div class="hero-graphic hop-path" id="hop-path" aria-hidden="true"></div>
       </header>
 
-      <h2 class="label" id="path-heading">Navigation path</h2>
-      <ol id="path" class="card" aria-labelledby="path-heading">
+      <h2 class="sr-only" id="path-heading">Route</h2>
+      <ol id="path" class="sheet route" aria-labelledby="path-heading">
         <li class="empty">
           <strong>Reading this navigation</strong>
           <span>Looking for redirects…</span>
         </li>
       </ol>
+      <p class="hint" id="advice" hidden></p>
 
       <div class="bar glass">
         <button class="bar-round glass" id="copy" type="button" aria-label="Copy redirect path" title="Copy redirect path" disabled>

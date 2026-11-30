@@ -96,162 +96,348 @@ function syntaxHighlight(obj) {
   );
 }
 
-// The verdict as a dot plus a word, so it never depends on colour alone.
-function verdict(result, complete) {
-  let state, label;
-  if (result.level === "err") {
-    [state, label] = ["error", "Errors"];
-  } else if (result.level === "rec") {
-    [state, label] = ["idle", "Optional"];
-  } else if (complete) {
-    [state, label] = ["ok", "Complete"]; // nothing missing at all
-  } else {
-    [state, label] = ["ok", "Valid"]; // valid, but deprecated or no ruleset
-  }
-  const el = document.createElement("span");
-  el.className = "row-end verdict";
-  const dot = document.createElement("span");
-  dot.className = "dot";
-  dot.dataset.state = state;
-  dot.setAttribute("aria-hidden", "true");
-  const text = document.createElement("span");
-  text.textContent = label;
-  el.append(dot, text);
-  return el;
-}
+/* ---- The entity tree ----
+   One entity is drawn as the page declares it: property, then value; nested
+   objects and arrays as branches. Missing properties are empty slots at the
+   level where they belong. */
+const MAX_STRING = 64;
+const RECOMMENDED_FOLD = 3;
 
 function isComplete(result) {
   return result.known && result.level === "ok" && !result.deprecated;
 }
 
-function entityCard(entity, result, open) {
-  const card = document.createElement("details");
-  const complete = isComplete(result);
-  card.className = "entity";
-  card.open = open;
+function typeLabel(obj) {
+  const t = obj && obj["@type"];
+  if (!t) return "";
+  return Array.isArray(t) ? t.join(", ") : String(t);
+}
 
-  const summary = document.createElement("summary");
-  summary.className = "row";
-  const caret = document.createElement("span");
-  caret.className = "caret";
-  caret.setAttribute("aria-hidden", "true");
-  const main = document.createElement("span");
-  main.className = "row-main";
-  const type = document.createElement("span");
-  type.className = "row-title";
-  type.textContent = result.type;
-  const fmt = document.createElement("span");
-  fmt.className = "row-sub";
-  fmt.textContent = result.deprecated ? `${entity.format} · no rich result` : entity.format;
-  main.append(type, fmt);
-  summary.append(caret, main, verdict(result, complete));
-  card.appendChild(summary);
+function samePath(a, b) {
+  return a.length === b.length && a.every((part, i) => String(part) === String(b[i]));
+}
 
-  const body = document.createElement("div");
-  body.className = "entity-body";
+function treeItem(className) {
+  const li = document.createElement("li");
+  li.setAttribute("role", "treeitem");
+  li.tabIndex = -1;
+  li.className = "node" + (className ? ` ${className}` : "");
+  const line = document.createElement("span");
+  line.className = "node-line";
+  li.appendChild(line);
+  return { li, line };
+}
 
-  if (result.deprecated) {
-    const dep = document.createElement("p");
-    dep.className = "note";
-    dep.textContent = result.deprecated;
-    body.appendChild(dep);
+function span(className, text) {
+  const el = document.createElement("span");
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+// A branch: collapsed or open, children in a role="group" list.
+function makeBranch(li, line, open) {
+  li.setAttribute("aria-expanded", String(open));
+  line.prepend(span("twisty", ""));
+  const group = document.createElement("ul");
+  group.setAttribute("role", "group");
+  li.appendChild(group);
+  return group;
+}
+
+function valueSpan(value) {
+  if (typeof value === "string") {
+    const isUrl = /^(https?:)?\/\//i.test(value);
+    const shown = value.length > MAX_STRING ? `${value.slice(0, MAX_STRING - 1)}…` : value;
+    const el = span(isUrl ? "val url" : "val str", isUrl ? shown : `"${shown}"`);
+    if (shown !== value) el.title = value;
+    return el;
   }
+  return span("val lit", value === null ? "null" : String(value));
+}
 
-  const errors = result.issues.filter((i) => i.level === "err");
-  const suggests = result.issues.filter((i) => i.level === "suggest");
+function slotItem(names, kind) {
+  const { li, line } = treeItem(`slot slot-${kind}`);
+  const label = names.length > 1
+    ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`
+    : names[0];
+  line.appendChild(
+    span(
+      "slot-box",
+      kind === "required"
+        ? `${label} · ${names.length > 1 ? "one required" : "required"}, missing`
+        : `${label} · recommended`
+    )
+  );
+  return li;
+}
 
-  function issueList(items, kind, icon) {
-    const ul = document.createElement("ul");
-    ul.className = "issues";
-    items.forEach((iss) => {
-      const li = document.createElement("li");
-      li.className = "issue " + kind;
-      const ico = document.createElement("span");
-      ico.className = "ico";
-      ico.setAttribute("aria-hidden", "true");
-      ico.textContent = icon;
-      const copy = document.createElement("span");
-      const code = document.createElement("code");
-      code.textContent = iss.prop;
-      copy.append(code, ` — ${iss.msg}`);
-      li.append(ico, copy);
-      ul.appendChild(li);
-    });
-    return ul;
+// The issues for one object, split into the gaps to draw there.
+function gapsAt(issues, path) {
+  const here = issues.filter((issue) => issue.at && samePath(issue.at, path));
+  const required = here.filter((issue) => issue.level === "err").map((issue) => issue.names);
+  const covered = new Set(required.flat());
+  const recommended = here
+    .filter((issue) => issue.level === "suggest")
+    .flatMap((issue) => issue.names)
+    .filter((name) => !covered.has(name));
+  return { required, recommended };
+}
+
+function hasIssueBelow(issues, path) {
+  return issues.some(
+    (issue) => issue.at && issue.at.length >= path.length && samePath(issue.at.slice(0, path.length), path)
+  );
+}
+
+// Fill `group` with the properties of `obj` at `path`, then its gaps.
+function fillObject(group, obj, path, issues, depth) {
+  const gaps = gapsAt(issues, path);
+  const emptyFlags = new Map();
+  // A required property that is present but empty is flagged on its row.
+  gaps.required.forEach((names) => {
+    if (names.length === 1 && Object.prototype.hasOwnProperty.call(obj, names[0])) {
+      emptyFlags.set(names[0], "required, empty");
+    }
+  });
+  const showType = Boolean(typeLabel(obj));
+  Object.keys(obj).forEach((key) => {
+    if (showType && key === "@type") return;
+    group.appendChild(propertyItem(key, obj[key], [...path, key], issues, depth, emptyFlags.get(key)));
+  });
+  gaps.required
+    .filter((names) => !(names.length === 1 && emptyFlags.has(names[0])))
+    .forEach((names) => group.appendChild(slotItem(names, "required")));
+  const recommended = gaps.recommended.filter(
+    (name) => !Object.prototype.hasOwnProperty.call(obj, name)
+  );
+  if (recommended.length > RECOMMENDED_FOLD) {
+    const { li, line } = treeItem("fold");
+    line.appendChild(span("fold-label", `${recommended.length} recommended properties not set`));
+    const inner = makeBranch(li, line, false);
+    recommended.forEach((name) => inner.appendChild(slotItem([name], "recommended")));
+    group.appendChild(li);
+  } else {
+    recommended.forEach((name) => group.appendChild(slotItem([name], "recommended")));
   }
+}
 
-  // Errors (missing required) — the only thing that actually needs fixing.
-  if (errors.length) body.appendChild(issueList(errors, "err", "✕"));
-
-  // A clean confirmation when nothing is wrong.
-  if (!errors.length) {
-    const clean = document.createElement("p");
-    clean.className = "clean";
-    clean.textContent = complete
-      ? "✓ Complete — every required & recommended property present."
-      : result.known
-        ? "✓ Valid — all required properties present."
-        : "✓ Well-formed. No specific ruleset for this type — generic checks only.";
-    body.appendChild(clean);
+function propertyItem(key, value, path, issues, depth, flag) {
+  const { li, line } = treeItem("");
+  line.appendChild(span("key", key));
+  if (value !== null && typeof value === "object") {
+    const isArray = Array.isArray(value);
+    const label = isArray ? `[${value.length}]` : typeLabel(value) || "{…}";
+    line.appendChild(span("val branch-label", label));
+    const children = isArray ? value.length : Object.keys(value).length;
+    if (!children && !hasIssueBelow(issues, path)) return li;
+    const open = depth < 1 || hasIssueBelow(issues, path);
+    const group = makeBranch(li, line, open);
+    if (isArray) {
+      value.forEach((entry, index) => {
+        group.appendChild(propertyItem(String(index), entry, [...path, index], issues, depth + 1));
+      });
+    } else {
+      fillObject(group, value, path, issues, depth + 1);
+    }
+  } else {
+    line.appendChild(valueSpan(value));
   }
-
-  // Optional suggestions — recommended-only, explicitly safe to skip.
-  if (suggests.length) {
-    const label = document.createElement("p");
-    label.className = "sug-label";
-    label.textContent = `Recommended — optional, safe to skip (${suggests.length})`;
-    body.appendChild(label);
-    body.appendChild(issueList(suggests, "suggest", "+"));
+  if (flag) {
+    const f = span("flag", flag);
+    f.dataset.state = "error";
+    line.appendChild(f);
   }
+  return li;
+}
 
-  const raw = document.createElement("details");
-  raw.className = "raw";
-  const rawSummary = document.createElement("summary");
-  rawSummary.textContent = "Raw JSON";
+// Paths run from the entity: [] is the entity, ["offers", 0] its first offer,
+// the same form the validator gives each issue in `at`.
+function buildTree(entity, result) {
+  const tree = document.createElement("ul");
+  tree.className = "tree";
+  tree.setAttribute("role", "tree");
+  tree.setAttribute("aria-label", `${result.type} as declared`);
+  const data = entity.data;
+  const { li, line } = treeItem("root");
+  li.tabIndex = 0;
+  line.appendChild(span("key root-key", result.type));
+  if (data !== null && typeof data === "object" && !Array.isArray(data)) {
+    const group = makeBranch(li, line, true);
+    fillObject(group, data, [], result.issues, 0);
+  }
+  tree.appendChild(li);
+  return tree;
+}
+
+/* Tree keyboard: Up/Down through visible items, Right opens or enters,
+   Left closes or goes to the parent, Home/End, Enter/Space toggles. */
+function visibleItems(tree) {
+  return [...tree.querySelectorAll('[role="treeitem"]')].filter((item) => {
+    let parent = item.parentElement.closest('[role="treeitem"]');
+    while (parent) {
+      if (parent.getAttribute("aria-expanded") === "false") return false;
+      parent = parent.parentElement.closest('[role="treeitem"]');
+    }
+    return true;
+  });
+}
+
+function focusItem(tree, item) {
+  tree.querySelectorAll('[role="treeitem"]').forEach((node) => {
+    node.tabIndex = node === item ? 0 : -1;
+  });
+  item.focus();
+}
+
+function toggle(item, open) {
+  if (!item.hasAttribute("aria-expanded")) return;
+  item.setAttribute(
+    "aria-expanded",
+    String(open === undefined ? item.getAttribute("aria-expanded") !== "true" : open)
+  );
+}
+
+function wireTree(tree) {
+  tree.addEventListener("click", (event) => {
+    const item = event.target.closest('[role="treeitem"]');
+    if (!item) return;
+    event.stopPropagation();
+    if (event.target.closest(".node-line")) toggle(item);
+    focusItem(tree, item);
+  });
+  tree.addEventListener("keydown", (event) => {
+    const item = event.target.closest('[role="treeitem"]');
+    if (!item) return;
+    const items = visibleItems(tree);
+    const index = items.indexOf(item);
+    const expanded = item.getAttribute("aria-expanded");
+    let next = null;
+    switch (event.key) {
+      case "ArrowDown": next = items[index + 1]; break;
+      case "ArrowUp": next = items[index - 1]; break;
+      case "Home": next = items[0]; break;
+      case "End": next = items[items.length - 1]; break;
+      case "ArrowRight":
+        if (expanded === "false") toggle(item, true);
+        else if (expanded === "true") next = item.querySelector('[role="treeitem"]');
+        break;
+      case "ArrowLeft":
+        if (expanded === "true") toggle(item, false);
+        else next = item.parentElement.closest('[role="treeitem"]');
+        break;
+      case "Enter":
+      case " ":
+        toggle(item);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (next) focusItem(tree, next);
+  });
+}
+
+/* ---- The sheet ---- */
+function note(text, className = "sheet-note") {
+  const p = document.createElement("p");
+  p.className = className;
+  p.textContent = text;
+  return p;
+}
+
+function renderEntity(index) {
+  const root = document.getElementById("results");
+  const item = validated[index];
+  selectedIndex = index;
+  document.querySelectorAll("#entity-tabs [role=tab]").forEach((tab, i) => {
+    tab.setAttribute("aria-selected", String(i === index));
+    tab.tabIndex = i === index ? 0 : -1;
+    if (i === index) {
+      root.setAttribute("aria-labelledby", tab.id);
+      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  });
+  document.querySelectorAll("#type-pills .type-pill").forEach((pill, i) => {
+    pill.setAttribute("aria-pressed", String(i === index));
+  });
+  root.replaceChildren();
+  extracted.parseErrors.forEach((message) => root.appendChild(note(message, "sheet-note parse-error")));
+  if (!item) return;
+  const { entity, result } = item;
+  document.getElementById("format").textContent = entity.format;
+
+  const tree = buildTree(entity, result);
+  wireTree(tree);
+  root.appendChild(tree);
+
+  if (result.issues.some((issue) => issue.names && !issue.names.length)) {
+    root.appendChild(note("This entry is not a JSON object, so it cannot be checked.", "hint"));
+  } else if (!result.known) {
+    root.appendChild(note("No Google ruleset for this type; only the basic structure is checked.", "hint"));
+  } else if (isComplete(result)) {
+    root.appendChild(note("Every required and recommended property is set.", "hint"));
+  }
+  if (result.deprecated) root.appendChild(note(result.deprecated, "hint"));
+
+  const rawRow = document.createElement("div");
+  rawRow.className = "raw-row";
+  const rawButton = document.createElement("button");
+  rawButton.type = "button";
+  rawButton.className = "mini";
+  rawButton.textContent = "Raw JSON";
+  rawButton.setAttribute("aria-expanded", "false");
   const pre = document.createElement("pre");
   pre.className = "json";
+  pre.id = `raw-${index}`;
+  pre.hidden = true;
   pre.innerHTML = syntaxHighlight(entity.data);
-  raw.append(rawSummary, pre);
-  body.appendChild(raw);
-
-  card.appendChild(body);
-  return card;
+  rawButton.setAttribute("aria-controls", pre.id);
+  rawButton.addEventListener("click", () => {
+    pre.hidden = !pre.hidden;
+    rawButton.setAttribute("aria-expanded", String(!pre.hidden));
+  });
+  rawRow.appendChild(rawButton);
+  root.append(rawRow, pre);
 }
 
-function parseErrorRow(msg) {
-  const row = document.createElement("div");
-  row.className = "row parse-err";
-  const dot = document.createElement("span");
-  dot.className = "dot";
-  dot.dataset.state = "error";
-  dot.setAttribute("aria-hidden", "true");
-  const main = document.createElement("span");
-  main.className = "row-main";
-  const title = document.createElement("span");
-  title.className = "row-title";
-  title.textContent = "Parse error";
-  const message = document.createElement("span");
-  message.className = "row-sub";
-  message.textContent = msg;
-  main.append(title, message);
-  row.append(dot, main);
-  return row;
+function errorCount(result) {
+  return result.issues.filter((issue) => issue.level === "err").length;
 }
 
-function emptyState(title, note) {
-  const empty = document.createElement("div");
-  empty.className = "empty";
-  const heading = document.createElement("strong");
-  heading.textContent = title;
-  const copy = document.createElement("span");
-  copy.textContent = note;
-  empty.append(heading, copy);
-  return empty;
+function renderTabs() {
+  const tabs = document.getElementById("entity-tabs");
+  tabs.replaceChildren();
+  const totals = {};
+  validated.forEach(({ result }) => {
+    totals[result.type] = (totals[result.type] || 0) + 1;
+  });
+  const seen = {};
+  validated.forEach(({ result }, index) => {
+    seen[result.type] = (seen[result.type] || 0) + 1;
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.id = `entity-tab-${index}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", "results");
+    tab.append(span("tab-name", result.type));
+    if (totals[result.type] > 1) tab.append(span("tab-count", ` ${seen[result.type]}`));
+    const errors = errorCount(result);
+    if (errors) {
+      const flag = span("flag", plural(errors, "error"));
+      flag.dataset.state = "error";
+      tab.append(flag);
+    }
+    tabs.appendChild(tab);
+  });
+  document.getElementById("sheet-head").hidden = false;
 }
 
 /* ---- State + init ---- */
 const MAX_TYPE_PILLS = 4;
 let extracted = { entities: [], parseErrors: [] };
+let validated = [];
+let selectedIndex = 0;
 let pageUrl = "";
 let toastTimer;
 let scanRun = 0;
@@ -268,21 +454,28 @@ function setCount(count) {
   document.getElementById("item-word").textContent = count === 1 ? "item" : "items";
 }
 
-// One pill per entity with its @type: solid when it has errors.
-function renderTypePills(validated) {
+// One pill per entity with its @type: solid when it has errors. A pill
+// selects that item's tab.
+function renderTypePills() {
   const root = document.getElementById("type-pills");
   root.replaceChildren();
-  validated.slice(0, MAX_TYPE_PILLS).forEach(({ result }) => {
-    const pill = document.createElement("span");
+  validated.slice(0, MAX_TYPE_PILLS).forEach(({ result }, index) => {
+    const pill = document.createElement("button");
+    pill.type = "button";
     pill.className = "type-pill";
-    if (result.level === "err") pill.dataset.state = "error";
+    pill.dataset.index = String(index);
+    pill.setAttribute("aria-pressed", "false");
+    const errors = errorCount(result);
+    if (errors) pill.dataset.state = "error";
     pill.textContent = result.type;
+    pill.setAttribute(
+      "aria-label",
+      `Show ${result.type}${errors ? `, ${plural(errors, "error")}` : ""}`
+    );
     root.appendChild(pill);
   });
   if (validated.length > MAX_TYPE_PILLS) {
-    const more = document.createElement("span");
-    more.className = "type-more";
-    more.textContent = `+${validated.length - MAX_TYPE_PILLS}`;
+    const more = span("type-more", `+${validated.length - MAX_TYPE_PILLS}`);
     root.appendChild(more);
   }
 }
@@ -305,61 +498,43 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("is-open"), 2200);
 }
 
-function setEntityActionsEnabled(enabled) {
-  document.getElementById("expand-all").disabled = !enabled;
-  document.getElementById("collapse-all").disabled = !enabled;
-}
-
 function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 function render() {
   const root = document.getElementById("results");
-  root.replaceChildren();
-
-  extracted.parseErrors.forEach((message) => {
-    root.appendChild(parseErrorRow(message));
-  });
-
-  if (!extracted.entities.length) {
-    if (!extracted.parseErrors.length) {
-      root.appendChild(
-        emptyState(
-          "No structured data found",
-          "No JSON-LD or Microdata was found in the rendered page."
-        )
-      );
-    }
-    const parseErrors = extracted.parseErrors.length;
-    setCount(0);
-    renderTypePills([]);
-    setStatus(
-      parseErrors ? "error" : "empty",
-      parseErrors ? `${plural(parseErrors, "parse error")}` : "No schema"
-    );
-    document.getElementById("copy-all").disabled = true;
-    setEntityActionsEnabled(false);
-    return;
-  }
-
   let errors = extracted.parseErrors.length;
   let suggestions = 0;
-  const validated = extracted.entities.map((entity) => {
+  validated = extracted.entities.map((entity) => {
     // Microdata has no @context, so the @context check is JSON-LD only.
     const result = window.validateEntity(entity.data, true, entity.format);
-    errors += result.issues.filter((issue) => issue.level === "err").length;
+    errors += errorCount(result);
     suggestions += result.issues.filter((issue) => issue.level === "suggest").length;
     return { entity, result };
   });
+  setCount(validated.length);
+  renderTypePills();
 
-  // Rows start collapsed — the user opens each item themselves.
-  validated.forEach(({ entity, result }) => {
-    root.appendChild(entityCard(entity, result, false));
-  });
+  if (!validated.length) {
+    document.getElementById("sheet-head").hidden = true;
+    root.removeAttribute("aria-labelledby");
+    root.replaceChildren();
+    const parseErrors = extracted.parseErrors.length;
+    extracted.parseErrors.forEach((message) => root.appendChild(note(message, "sheet-note parse-error")));
+    if (!parseErrors) {
+      root.appendChild(note("No JSON-LD or Microdata was found on this page."));
+    }
+    setStatus(
+      parseErrors ? "error" : "empty",
+      parseErrors ? plural(parseErrors, "parse error") : "No schema"
+    );
+    document.getElementById("copy-all").disabled = true;
+    return;
+  }
 
-  setCount(extracted.entities.length);
-  renderTypePills(validated);
+  renderTabs();
+  renderEntity(0);
   const allComplete = validated.every(({ result }) => isComplete(result));
   setStatus(
     errors ? "error" : "ok",
@@ -370,17 +545,19 @@ function render() {
         : "No errors"
   );
   document.getElementById("copy-all").disabled = false;
-  setEntityActionsEnabled(true);
 }
 
-function showFailure(title, note, status, label) {
+function showFailure(sentence, status, label) {
   extracted = { entities: [], parseErrors: [] };
-  document.getElementById("results").replaceChildren(emptyState(title, note));
+  validated = [];
+  document.getElementById("sheet-head").hidden = true;
+  const root = document.getElementById("results");
+  root.removeAttribute("aria-labelledby");
+  root.replaceChildren(note(sentence));
   setCount(null);
-  renderTypePills([]);
+  renderTypePills();
   setStatus(status, label);
   document.getElementById("copy-all").disabled = true;
-  setEntityActionsEnabled(false);
 }
 
 async function init() {
@@ -401,14 +578,13 @@ async function init() {
   document.getElementById("page-host").textContent = pageHost();
   // Results from another tab must not stay on screen (or in Copy JSON).
   if (tabChanged) {
-    showFailure("Reading this page", "Looking for JSON-LD and Microdata…", "scanning", "Scanning");
+    showFailure("Reading the structured data on this page…", "scanning", "Scanning");
   }
 
   const restricted = /^(chrome|edge|about|chrome-extension|view-source|https:\/\/chromewebstore)/.test(pageUrl);
   if (!tab || restricted) {
     showFailure(
-      "Can't inspect this page",
-      "Browser pages and the Chrome Web Store are protected by Chrome.",
+      "Chrome does not let extensions read its own pages or the Chrome Web Store.",
       "empty",
       "Unavailable"
     );
@@ -429,15 +605,13 @@ async function init() {
     // covers only the tab the toolbar icon was clicked on.
     if (!tab.url) {
       showFailure(
-        "Click Schema Sift to inspect this tab",
-        "Chrome shares a tab with the extension only after you click its toolbar icon on that tab.",
+        "Click the Schema Sift icon on this tab to let it read the page.",
         "error",
         "Needs access"
       );
     } else {
       showFailure(
-        "Couldn't read the page",
-        e && e.message ? e.message : "Chrome did not allow access to this tab.",
+        `The page could not be read${e && e.message ? `: ${e.message}` : "."}`,
         "error",
         "Scan failed"
       );
@@ -471,16 +645,39 @@ document.getElementById("rich-results").addEventListener("click", async () => {
 
 document.getElementById("rescan").addEventListener("click", () => init());
 
-document.getElementById("expand-all").addEventListener("click", () => {
-  document.querySelectorAll("#results > details.entity").forEach((card) => {
-    card.open = true;
-  });
+// Tabs: click or arrow keys switch the item; the tab buttons are kept, only
+// their selection changes.
+const entityTabs = document.getElementById("entity-tabs");
+entityTabs.addEventListener("click", (event) => {
+  const tab = event.target.closest("[role=tab]");
+  if (!tab) return;
+  renderEntity([...entityTabs.children].indexOf(tab));
+});
+entityTabs.addEventListener("keydown", (event) => {
+  const tabs = [...entityTabs.children];
+  const index = tabs.indexOf(event.target.closest("[role=tab]"));
+  if (index < 0) return;
+  const next = {
+    ArrowRight: (index + 1) % tabs.length,
+    ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  renderEntity(next);
+  tabs[next].focus();
+  tabs[next].scrollIntoView({ block: "nearest", inline: "nearest" });
 });
 
-document.getElementById("collapse-all").addEventListener("click", () => {
-  document.querySelectorAll("#results > details.entity").forEach((card) => {
-    card.open = false;
-  });
+// The hero pills are the overview: one selects its tab.
+document.getElementById("type-pills").addEventListener("click", (event) => {
+  const pill = event.target.closest(".type-pill");
+  if (!pill) return;
+  const index = Number(pill.dataset.index);
+  renderEntity(index);
+  const tab = document.getElementById(`entity-tab-${index}`);
+  if (tab) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
 
 document.getElementById("copy-all").addEventListener("click", async () => {

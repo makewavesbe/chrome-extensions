@@ -17,162 +17,169 @@
           <span class="hero-host" id="hero-host">Current tab</span>
         </div>
         <div class="hero-line">
-          <span class="hero-number" id="hero-score" title="Mobile performance score of the newest saved run">—</span>
+          <span class="hero-number" id="hero-score" title="Mobile performance score">—</span>
           <span class="hero-status">
             <span class="hero-runs" id="hero-runs">No runs yet</span>
             <span id="status" role="status" aria-live="polite">Looking…</span>
           </span>
         </div>
-        <div class="hero-graphic run-bars" id="run-bars" aria-hidden="true"></div>
       </header>
 
-      <h2 class="label" id="current-heading">This analysis</h2>
-
-      <div class="card" id="no-analysis" hidden>
-        <form class="row run-test" id="run-form">
-          <span class="row-main">
-            <span class="row-title">Test a page</span>
-            <span class="row-sub">Runs PageSpeed Insights on mobile and desktop from here. You can also save a result that's open on pagespeed.web.dev.</span>
-            <input class="input" id="run-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://example.com/page" aria-label="Page to test" required />
-            <span class="row-sub run-status" id="run-status" role="status" aria-live="polite" hidden></span>
-            <span class="btn-row">
-              <button class="btn" id="open-psi" type="button">Open PageSpeed Insights</button>
-            </span>
-          </span>
-        </form>
-      </div>
-
-      <div class="card" id="current" hidden>
-        <div class="row">
-          <span class="row-main">
-            <span class="row-title truncate" id="current-url"></span>
-            <span class="row-sub" id="current-time"></span>
-            <span class="score-grid" id="current-scores"></span>
-          </span>
-        </div>
-        <div class="row fields">
-          <label class="field" id="target-field" hidden>
-            <span>Save to</span>
-            <select class="input" id="target"></select>
-          </label>
-          <label class="field">
-            <span>Label</span>
-            <input class="input" id="label" type="text" maxlength="60" placeholder="e.g. Baseline, After image fixes" />
-          </label>
-          <label class="field">
-            <span>What changed before this run?</span>
-            <textarea class="input" id="notes" rows="3" maxlength="2000" placeholder="Converted hero images to AVIF, deferred the chat widget…"></textarea>
-          </label>
-          <span class="btn-row">
-            <button class="btn" id="report-current" type="button" hidden>PDF</button>
-            <button class="btn" id="discard" type="button" hidden>Discard</button>
-          </span>
-        </div>
-      </div>
-      <p class="footnote" id="current-detail">Reading the active tab…</p>
-
-      <h2 class="label" id="import-heading">Add another tool</h2>
-      <div class="card" id="import-card">
-        <div class="row">
-          <span class="row-main import-buttons" id="import-buttons"></span>
-        </div>
-        <input id="tool-file" type="file" hidden />
-
-        <div id="pending" hidden>
-          <div class="row">
-            <span class="row-main">
-              <span class="row-title truncate" id="pending-url"></span>
-              <span class="row-sub" id="pending-time"></span>
-              <span class="scores" id="pending-metrics"></span>
-              <span class="row-sub note" id="pending-note" hidden></span>
-            </span>
+      <!-- Home: this page's runs. -->
+      <div class="view" id="home">
+        <section class="sheet" id="current" aria-labelledby="current-url" hidden>
+          <div class="pad">
+            <p class="title-line truncate" id="current-url"></p>
+            <p class="hint-line" id="current-time"></p>
+            <div class="score-grid" id="current-scores"></div>
           </div>
-          <div class="row fields">
-            <span class="field-row">
-              <label class="field">
-                <span>Device</span>
-                <select class="input" id="pending-form">
-                  <option value="mobile">Mobile</option>
-                  <option value="desktop">Desktop</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>Add to</span>
-                <select class="input" id="pending-target"></select>
-              </label>
-            </span>
-            <span class="fields" id="pending-new">
-              <label class="field">
-                <span>Label</span>
-                <input class="input" id="pending-label" type="text" maxlength="60" placeholder="e.g. Baseline" />
-              </label>
-              <label class="field">
-                <span>What changed before this run?</span>
-                <textarea class="input" id="pending-notes" rows="2" maxlength="2000"></textarea>
-              </label>
-            </span>
-            <span class="btn-row">
-              <button class="btn is-strong" id="pending-save" type="button">Add to run</button>
-              <button class="btn" id="pending-cancel" type="button">Cancel</button>
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div class="label-row">
-        <h2 class="label" id="history-heading">History · <span id="history-detail">tick two to compare</span></h2>
-        <select class="input site-select" id="site" aria-label="Site" hidden></select>
-      </div>
-      <div class="card" id="history-empty">
-        <p class="empty">
-          <strong>No sessions yet</strong>
-          <span>Saved runs appear here, newest first. Pacenote backs them up to Downloads/Pacenote backups; after reinstalling, bring them back with Import (↑).</span>
-        </p>
-      </div>
-      <ol class="card" id="history" aria-labelledby="history-heading"></ol>
-      <button class="btn wide" id="report" type="button" disabled>Create PDF report</button>
-      <p class="footnote" id="backup-note" hidden></p>
-
-      <section class="section" id="compare-section" aria-labelledby="compare-heading" hidden>
-        <div class="label-row">
-          <h2 class="label" id="compare-heading">Comparison · <span id="compare-detail"></span></h2>
-          <div class="seg" role="group" aria-label="Form factor">
-            <button type="button" class="form-tab" data-form="mobile" aria-pressed="true">Mobile</button>
-            <button type="button" class="form-tab" data-form="desktop" aria-pressed="false">Desktop</button>
-          </div>
-        </div>
-        <div class="card compare" id="compare"></div>
-      </section>
-
-      <section class="section" id="settings-section" aria-labelledby="settings-heading" hidden>
-        <h2 class="label" id="settings-heading">Settings · stored only in this browser</h2>
-        <div class="card">
-          <div class="row fields">
-            <label class="field">
-              <span>Google API key</span>
-              <input class="input" id="api-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…" />
+          <div class="pad fields">
+            <label class="field" id="target-field" hidden>
+              <span>Save to</span>
+              <select class="input" id="target"></select>
             </label>
-            <span class="row-sub">Free. Lets Pacenote run PageSpeed tests itself and add what real visitors experience (Chrome UX Report) to every run and report. In Google Cloud: create a project, enable <b>PageSpeed Insights API</b> and <b>Chrome UX Report API</b>, then Credentials → Create credentials → API key.</span>
+            <label class="field">
+              <span>Label</span>
+              <input class="input" id="label" type="text" maxlength="60" placeholder="e.g. Baseline, After image fixes" />
+            </label>
+            <label class="field">
+              <span>What changed before this run?</span>
+              <textarea class="input" id="notes" rows="2" maxlength="2000" placeholder="Converted hero images to AVIF, deferred the chat widget…"></textarea>
+            </label>
             <span class="btn-row">
-              <button class="btn is-strong" id="save-key" type="button">Save key</button>
-              <button class="btn" id="open-console" type="button">Open Google Cloud</button>
+              <button class="mini" id="report-current" type="button" hidden>PDF of this run</button>
+              <button class="mini" id="discard" type="button" hidden>Discard</button>
             </span>
           </div>
-        </div>
-      </section>
+        </section>
+        <p class="footnote" id="current-detail">Reading the active tab…</p>
+
+        <section class="sheet" id="no-analysis" aria-label="Test a page" hidden>
+          <form class="pad" id="run-form">
+            <p class="intro">Pacenote keeps every PageSpeed test of a page, so you can show what your changes did to its speed and hand that to the client as a PDF.</p>
+            <input class="input" id="run-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://example.com/page" aria-label="Page to test" />
+            <p class="hint-line run-status" id="run-status" role="status" aria-live="polite" hidden></p>
+          </form>
+        </section>
+
+        <section class="sheet" id="compare-section" aria-labelledby="chart-caption" hidden>
+          <div class="chart" id="chart" role="group" aria-label="Runs of this page; choose two to compare"></div>
+          <p class="hint" id="chart-caption"></p>
+          <div class="seg-line">
+            <div class="seg" role="group" aria-label="Form factor">
+              <button type="button" class="form-tab" data-form="mobile" aria-pressed="true">Mobile</button>
+              <button type="button" class="form-tab" data-form="desktop" aria-pressed="false">Desktop</button>
+            </div>
+          </div>
+          <div class="table metrics" id="compare" role="table" aria-label="Lab metrics"></div>
+          <button class="issue-line" id="issue-toggle" type="button" aria-expanded="false" aria-controls="issues" hidden></button>
+          <div class="issues" id="issues" hidden></div>
+          <p class="hint single-hint" id="single-hint" hidden>Test this page again after your changes; a second run makes a comparison.</p>
+        </section>
+      </div>
+
+      <!-- More: everything set once or rarely needed. -->
+      <div class="view" id="more" hidden>
+        <section class="sheet">
+          <div class="tabs" role="tablist" aria-label="More">
+            <button type="button" role="tab" id="tab-history" aria-selected="true" aria-controls="panel-history">History</button>
+            <button type="button" role="tab" id="tab-io" aria-selected="false" aria-controls="panel-io" tabindex="-1">Import &amp; export</button>
+            <button type="button" role="tab" id="settings" aria-selected="false" aria-controls="settings-section" tabindex="-1">Settings</button>
+            <button type="button" class="tabs-end back" id="back">Back</button>
+          </div>
+
+          <div role="tabpanel" id="panel-history" aria-labelledby="tab-history">
+            <div class="pad history-head">
+              <p class="hint-line" id="history-detail">Tick two runs of one page to compare</p>
+              <select class="input site-select" id="site" aria-label="Site" hidden></select>
+            </div>
+            <p class="hint pad-bottom" id="history-empty">No runs saved yet. Pacenote backs them up to Downloads/Pacenote backups; after reinstalling, bring them back under Import &amp; export.</p>
+            <ol class="history" id="history" aria-label="Saved runs"></ol>
+            <p class="hint warn-line" id="history-warning" hidden></p>
+          </div>
+
+          <div role="tabpanel" id="panel-io" aria-labelledby="tab-io" hidden>
+            <h2 class="title">WebPageTest</h2>
+            <div class="pad import-buttons" id="import-buttons"></div>
+            <input id="tool-file" type="file" hidden />
+            <div id="pending" hidden>
+              <div class="pad">
+                <p class="title-line truncate" id="pending-url"></p>
+                <p class="hint-line" id="pending-time"></p>
+                <span class="scores" id="pending-metrics"></span>
+                <p class="hint-line note" id="pending-note" hidden></p>
+              </div>
+              <div class="pad fields">
+                <span class="field-row">
+                  <label class="field">
+                    <span>Device</span>
+                    <select class="input" id="pending-form">
+                      <option value="mobile">Mobile</option>
+                      <option value="desktop">Desktop</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Add to</span>
+                    <select class="input" id="pending-target"></select>
+                  </label>
+                </span>
+                <span class="fields" id="pending-new">
+                  <label class="field">
+                    <span>Label</span>
+                    <input class="input" id="pending-label" type="text" maxlength="60" placeholder="e.g. Baseline" />
+                  </label>
+                  <label class="field">
+                    <span>What changed before this run?</span>
+                    <textarea class="input" id="pending-notes" rows="2" maxlength="2000"></textarea>
+                  </label>
+                </span>
+                <span class="btn-row">
+                  <button class="mini is-strong" id="pending-save" type="button">Add to run</button>
+                  <button class="mini" id="pending-cancel" type="button">Cancel</button>
+                </span>
+              </div>
+            </div>
+
+            <h2 class="title">PageSpeed Insights</h2>
+            <div class="pad">
+              <p class="hint-line">Open a finished result on pagespeed.web.dev, then open Pacenote on that tab to save it.</p>
+              <span class="btn-row"><button class="mini" id="open-psi" type="button">Open PageSpeed Insights</button></span>
+            </div>
+
+            <h2 class="title">History file</h2>
+            <div class="pad">
+              <p class="hint-line">Export saves every run as JSON. Import brings runs back after a reinstall or from a colleague.</p>
+              <span class="btn-row">
+                <button class="mini" id="export" type="button">Export history</button>
+                <button class="mini" id="import" type="button">Import history</button>
+              </span>
+              <input id="import-file" type="file" accept="application/json,.json" hidden />
+              <p class="hint-line backup" id="backup-note" hidden></p>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="settings-section" aria-labelledby="settings" hidden>
+            <div class="pad fields">
+              <label class="field">
+                <span>Google API key, stored only in this browser</span>
+                <input class="input" id="api-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…" />
+              </label>
+              <p class="hint-line">Free. Lets Pacenote run PageSpeed tests itself and add what real visitors experience (Chrome UX Report) to every run and report. In Google Cloud: create a project, enable <b>PageSpeed Insights API</b> and <b>Chrome UX Report API</b>, then Credentials → Create credentials → API key.</p>
+              <span class="btn-row">
+                <button class="mini is-strong" id="save-key" type="button">Save key</button>
+                <button class="mini" id="open-console" type="button">Open Google Cloud</button>
+              </span>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <div class="bar glass">
-        <button class="bar-round glass" id="import" type="button" aria-label="Import history from JSON" title="Import history">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19h14" /></svg>
+        <button class="bar-round glass" id="more-toggle" type="button" aria-label="More: history, import and settings" title="History, import & export, settings" aria-expanded="false" aria-controls="more">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="18.5" cy="12" r="1.2" /></svg>
         </button>
-        <button class="bar-round glass" id="export" type="button" aria-label="Export history as JSON" title="Export history">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" /></svg>
-        </button>
-        <button class="bar-round glass" id="settings" type="button" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="settings-section">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
-        </button>
-        <input id="import-file" type="file" accept="application/json,.json" hidden />
-        <button class="bar-primary" id="run-test" type="submit" form="run-form">Run test</button>
+        <button class="bar-pill glass" id="report" type="button" hidden>Create PDF</button>
+        <button class="bar-primary" id="run-test" type="button">Run test</button>
         <button class="bar-primary" id="save" type="button" hidden>Save session</button>
       </div>
     </main>

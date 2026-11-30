@@ -26,7 +26,7 @@
         <div class="hero-graphic event-ticks" id="event-ticks" aria-hidden="true"></div>
       </header>
 
-      <div class="controls" role="group" aria-label="Timeline controls">
+      <div class="controls" role="group" aria-label="Search the log">
         <label class="search-field">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5"></circle>
@@ -44,21 +44,21 @@
         </label>
       </div>
 
-      <div class="seg" role="group" aria-label="Filter timeline">
-        <button type="button" class="filter-button" data-filter="all" aria-pressed="true">All</button>
-        <button type="button" class="filter-button" data-filter="issues" aria-pressed="false">Issues</button>
-        <button type="button" class="filter-button" data-filter="ecommerce" aria-pressed="false">Commerce</button>
-        <button type="button" class="filter-button" data-filter="consent" aria-pressed="false">Consent</button>
-      </div>
-
-      <h2 class="label timeline-label" id="timeline-title">Event timeline <span id="timeline-meta">· page snapshot</span></h2>
-      <section class="card timeline-card" aria-labelledby="timeline-title">
-        <div class="timeline" id="timeline"></div>
-        <div class="empty" id="empty-state">
-          <strong id="empty-title">Scanning this page</strong>
-          <span id="empty-copy">Eventloom is looking for data layers and tag containers.</span>
+      <section class="sheet log" aria-label="Event log">
+        <div class="tabs" role="tablist" aria-label="Show events">
+          <button type="button" role="tab" class="filter-button" id="tab-all" data-filter="all" aria-selected="true" aria-controls="log-panel">All <span class="tab-count" data-count="all">0</span></button>
+          <button type="button" role="tab" class="filter-button" id="tab-issues" data-filter="issues" aria-selected="false" aria-controls="log-panel" tabindex="-1">Problems <span class="tab-count" data-count="issues">0</span></button>
+          <button type="button" role="tab" class="filter-button" id="tab-ecommerce" data-filter="ecommerce" aria-selected="false" aria-controls="log-panel" tabindex="-1">Commerce <span class="tab-count" data-count="ecommerce">0</span></button>
+          <button type="button" role="tab" class="filter-button" id="tab-consent" data-filter="consent" aria-selected="false" aria-controls="log-panel" tabindex="-1">Consent <span class="tab-count" data-count="consent">0</span></button>
+        </div>
+        <div class="table log-table" role="tabpanel" aria-labelledby="tab-all" id="log-panel">
+          <div class="thead" aria-hidden="true"><span>Time</span><span>Event</span><span class="num">Layer</span></div>
+          <div class="timeline" id="timeline"></div>
+          <p class="log-empty" id="empty-state"><span id="empty-title">Scanning this page.</span> <span id="empty-copy"></span></p>
         </div>
       </section>
+      <p class="hint" id="tag-line" hidden></p>
+      <p class="sr-only" id="timeline-meta"></p>
 
       <div class="bar glass">
         <button class="bar-round glass" id="refresh-button" type="button" aria-label="Rescan page" title="Rescan page">
@@ -73,7 +73,7 @@
           </svg>
         </button>
         <button class="bar-primary" id="live-button" type="button" disabled>
-          <span id="live-button-label">Start live</span>
+          <span class="live-mark" aria-hidden="true"></span><span id="live-button-label">Start live</span>
         </button>
       </div>
     </main>

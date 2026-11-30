@@ -18,7 +18,10 @@ const elements = {
   liveButton: document.querySelector("#live-button"),
   liveButtonLabel: document.querySelector("#live-button-label"),
   exportButton: document.querySelector("#export-button"),
-  announcer: document.querySelector("#announcer")
+  announcer: document.querySelector("#announcer"),
+  shell: document.querySelector(".shell"),
+  logTable: document.querySelector("#log-panel"),
+  tagLine: document.querySelector("#tag-line")
 };
 
 const state = {
@@ -37,6 +40,7 @@ const state = {
   // A short word ("Scanning", "Unavailable") replaces the counts while set.
   notice: "Scanning",
   layerKey: "",
+  firstLiveAt: null,
   cards: new Map()
 };
 
@@ -145,30 +149,27 @@ function scanPageDataLayers(tagIdSource) {
 
 
 // tone: busy | ok | issue | live. With a notice the status shows that word;
-// without one it shows the counts.
+// without one it says how many events have a problem.
 function setStatus(notice, tone = "ok") {
   state.notice = notice || "";
   elements.statusPill.dataset.tone = tone;
   updateStatusLine();
 }
 
-function updateStatusLine(summary) {
-  const counts = summary || EventloomAnalyzer.summarize(
-    state.records,
-    state.scan?.containers || []
-  );
+function withProblems() {
+  return state.records.filter((record) => record.issues.length).length;
+}
+
+function updateStatusLine() {
   elements.liveIndicator.hidden = !state.live;
   if (state.notice) {
     elements.statusLabel.textContent = state.notice;
     return;
   }
-  const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  const parts = [
-    plural(counts.issues, "issue"),
-    `${counts.ecommerce} commerce`,
-    plural(counts.containers, "tag")
-  ];
-  elements.statusLabel.textContent = parts.join(" · ");
+  const count = withProblems();
+  elements.statusLabel.textContent = count
+    ? `${count} with a problem`
+    : "No problems found";
 }
 
 function announce(message) {
@@ -232,13 +233,18 @@ function haystack(record) {
   return record.haystack;
 }
 
+function matchesTab(record, filter) {
+  if (filter === "issues") return record.issues.length > 0;
+  if (filter === "ecommerce") return record.type === "ecommerce";
+  if (filter === "consent") return record.type === "consent";
+  return true;
+}
+
 function filteredRecords() {
   const query = state.query.trim().toLowerCase();
   return state.records.filter((record) => {
     if (state.layer !== "all" && record.layer !== state.layer) return false;
-    if (state.filter === "issues" && record.issues.length === 0) return false;
-    if (state.filter === "ecommerce" && record.type !== "ecommerce") return false;
-    if (state.filter === "consent" && record.type !== "consent") return false;
+    if (!matchesTab(record, state.filter)) return false;
     if (!query) return true;
     return haystack(record).includes(query);
   });
@@ -248,80 +254,198 @@ function isKeyEvent(record) {
   return record.type === "ecommerce" || record.type === "consent";
 }
 
-function createEventCard(record) {
-  const card = document.createElement("details");
-  card.className = "event";
-  card.dataset.source = record.source;
-  card.dataset.type = record.type;
+// Seconds since the first event captured live. Entries that were already in
+// the page when it was scanned have no time Eventloom could know.
+function timeLabel(record) {
+  if (record.source !== "live" || !Number.isFinite(record.timestamp)) return "—";
+  if (state.firstLiveAt === null) state.firstLiveAt = record.timestamp;
+  const seconds = Math.max(0, record.timestamp - state.firstLiveAt) / 1000;
+  return `${seconds < 100 ? seconds.toFixed(1) : Math.round(seconds)} s`;
+}
 
-  const summary = document.createElement("summary");
-  summary.className = "row";
+// ---------- Expanded data: label and value, nested values fold ----------
 
-  const dot = document.createElement("span");
-  dot.className = "dot";
-  dot.setAttribute("aria-hidden", "true");
+const PATH_SEPARATOR = "\u0001";
 
-  const main = document.createElement("span");
-  main.className = "row-main";
-  const name = document.createElement("span");
-  name.className = "row-title";
-  name.textContent = record.name;
-  const meta = document.createElement("span");
-  meta.className = "row-sub";
-  meta.textContent = `${record.type} · ${record.layer}`;
-  if (record.issues.length) {
-    const issue = document.createElement("span");
-    issue.className = "issue-count";
-    issue.textContent = ` · ${record.issues.length} ${record.issues.length === 1 ? "issue" : "issues"}`;
-    meta.append(issue);
+function pathKey(path) {
+  return path.map(String).join(PATH_SEPARATOR);
+}
+
+function makeFlag(problem) {
+  const flag = document.createElement("span");
+  flag.className = "flag";
+  flag.textContent = problem.short;
+  flag.title = problem.message;
+  return flag;
+}
+
+function formatScalar(value) {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (value === null) return "null";
+  return String(value);
+}
+
+function buildTree(value, path, index) {
+  const list = document.createElement("ul");
+  list.className = "tree";
+  const isArray = Array.isArray(value);
+  const keys = Object.keys(value);
+  for (const key of keys) {
+    list.append(buildTreeRow(key, value[key], [...path, key], index, isArray));
   }
-  main.append(name, meta);
+  // A key that should exist and does not is drawn as an empty slot where it
+  // belongs.
+  for (const problem of index.missing.get(pathKey(path)) || []) {
+    const key = problem.path[problem.path.length - 1];
+    if (keys.includes(key)) continue;
+    const item = document.createElement("li");
+    item.className = "tree-row";
+    const label = document.createElement("span");
+    label.className = "tree-key";
+    label.textContent = key;
+    const slot = document.createElement("span");
+    slot.className = "tree-slot";
+    slot.textContent = "missing";
+    slot.title = problem.message;
+    item.append(label, slot);
+    list.append(item);
+  }
+  return list;
+}
 
-  const end = document.createElement("span");
-  end.className = "row-end";
-  const index = document.createElement("span");
-  index.textContent = record.source === "live" ? "live" : `#${record.index + 1}`;
-  end.append(index);
-  end.insertAdjacentHTML(
-    "beforeend",
-    '<svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>'
-  );
-  summary.append(dot, main, end);
+function buildTreeRow(key, child, path, index, inArray) {
+  const item = document.createElement("li");
+  item.className = "tree-row";
+  const label = document.createElement("span");
+  label.className = "tree-key";
+  label.textContent = inArray ? `[${key}]` : key;
+  item.append(label);
 
-  const details = document.createElement("div");
-  details.className = "event-details";
-  if (record.issues.length) {
-    const issues = document.createElement("ul");
-    issues.className = "issues-list";
-    for (const issueText of record.issues) {
-      const item = document.createElement("li");
-      item.textContent = issueText;
-      issues.append(item);
+  const nested = child !== null && typeof child === "object";
+  const size = nested ? Object.keys(child).length : 0;
+  if (nested && size) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "tree-toggle";
+    toggle.textContent = Array.isArray(child) ? `[${size}]` : `{${size}}`;
+    toggle.setAttribute("aria-label", `${key}, ${size} ${Array.isArray(child) ? "items" : "keys"}`);
+    let children = null;
+    const setOpen = (open) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open && !children) {
+        children = buildTree(child, path, index);
+        item.append(children);
+      }
+      if (children) children.hidden = !open;
+    };
+    toggle.addEventListener("click", () => {
+      setOpen(toggle.getAttribute("aria-expanded") !== "true");
+    });
+    item.append(toggle);
+    // Open the way to a problem so it is visible without hunting.
+    setOpen(index.onPath.has(pathKey(path)));
+  } else {
+    const shown = document.createElement("span");
+    shown.className = "tree-value";
+    shown.textContent = nested ? (Array.isArray(child) ? "[]" : "{}") : formatScalar(child);
+    item.append(shown);
+  }
+  for (const problem of index.at.get(pathKey(path)) || []) {
+    item.insertBefore(makeFlag(problem), item.children[2] || null);
+  }
+  return item;
+}
+
+function problemIndex(record) {
+  const index = { at: new Map(), missing: new Map(), onPath: new Set() };
+  for (const problem of record.problems || []) {
+    const key = pathKey(problem.path);
+    if (problem.missing) {
+      const parent = pathKey(problem.path.slice(0, -1));
+      index.missing.set(parent, [...(index.missing.get(parent) || []), problem]);
+    } else {
+      index.at.set(key, [...(index.at.get(key) || []), problem]);
     }
-    details.append(issues);
+    for (let depth = 1; depth < problem.path.length; depth += 1) {
+      index.onPath.add(pathKey(problem.path.slice(0, depth)));
+    }
   }
+  return index;
+}
 
-  const jsonWrap = document.createElement("div");
-  jsonWrap.className = "json-wrap";
-  const pre = document.createElement("pre");
-  const code = document.createElement("code");
-  pre.append(code);
+function buildEventData(record) {
+  const data = document.createElement("div");
+  data.className = "event-data";
+  const entry = record.entry;
+  if (entry !== null && typeof entry === "object") {
+    data.append(buildTree(entry, [], problemIndex(record)));
+  } else {
+    const value = document.createElement("p");
+    value.className = "tree-value";
+    value.textContent = formatScalar(entry);
+    data.append(value);
+  }
   const copy = document.createElement("button");
-  copy.className = "copy-button";
+  copy.className = "mini copy-button";
   copy.type = "button";
   copy.dataset.recordId = record.id;
   copy.textContent = "Copy";
   copy.setAttribute("aria-label", `Copy ${record.name} JSON`);
-  jsonWrap.append(pre, copy);
-  details.append(jsonWrap);
-  card.append(summary, details);
-  // The JSON is only written when the entry is first opened.
-  card.addEventListener("toggle", () => {
-    if (card.open && !code.textContent) {
-      code.textContent = JSON.stringify(record.entry, null, 2);
+  data.append(copy);
+  return data;
+}
+
+function createEventCard(record) {
+  const wrap = document.createElement("div");
+  wrap.className = "event";
+  wrap.dataset.type = record.type;
+
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "trow";
+  row.setAttribute("aria-expanded", "false");
+
+  const time = document.createElement("span");
+  time.className = "num mono muted event-time";
+  time.textContent = timeLabel(record);
+  if (time.textContent === "—") {
+    time.title = "Already in the page when Eventloom scanned it";
+  }
+
+  const name = document.createElement("span");
+  name.className = "event-name";
+  const text = document.createElement("span");
+  text.className = "mono";
+  text.textContent = record.name;
+  name.append(text);
+  const problems = record.problems || [];
+  problems.slice(0, 2).forEach((problem) => name.append(" ", makeFlag(problem)));
+  if (problems.length > 2) {
+    const more = makeFlag({
+      short: `+${problems.length - 2}`,
+      message: problems.slice(2).map((problem) => problem.message).join("; ")
+    });
+    name.append(" ", more);
+  }
+
+  const layer = document.createElement("span");
+  layer.className = "num muted event-layer";
+  layer.textContent = record.layer;
+
+  row.append(time, name, layer);
+  wrap.append(row);
+
+  let data = null;
+  row.addEventListener("click", () => {
+    const open = row.getAttribute("aria-expanded") !== "true";
+    row.setAttribute("aria-expanded", String(open));
+    if (open && !data) {
+      data = buildEventData(record);
+      wrap.append(data);
     }
+    if (data) data.hidden = !open;
   });
-  return card;
+  return wrap;
 }
 
 function showEmpty(title, copy) {
@@ -346,8 +470,8 @@ function renderTicks() {
   });
 }
 
-// Reuses one element per record id, so a live push only inserts the new
-// entry: open entries stay open, and focus and scroll stay where they were.
+// Reuses one element per record id, so a live push only adds the new line:
+// open entries stay open, and focus and scroll stay where they were.
 function renderTimeline(visible) {
   const liveIds = new Set(state.records.map((record) => record.id));
   for (const id of state.cards.keys()) {
@@ -366,70 +490,89 @@ function renderTimeline(visible) {
   for (const child of [...timeline.children]) {
     if (!wantedSet.has(child)) child.remove();
   }
+  let added = false;
   wanted.forEach((card, index) => {
     const current = timeline.children[index];
-    if (current !== card) timeline.insertBefore(card, current || null);
+    if (current !== card) {
+      timeline.insertBefore(card, current || null);
+      added = true;
+    }
   });
+  return added;
+}
+
+function updateTabs() {
+  for (const button of elements.filterButtons) {
+    const filter = button.dataset.filter;
+    const count = state.records.filter((record) => matchesTab(record, filter)).length;
+    button.querySelector(".tab-count").textContent = String(count);
+  }
+}
+
+function updateTagLine() {
+  const ids = state.scan?.containers || [];
+  if (!state.scan || state.protected || state.accessExpired || state.leftTabId !== null) {
+    elements.tagLine.hidden = true;
+    return;
+  }
+  elements.tagLine.hidden = false;
+  elements.tagLine.textContent = ids.length
+    ? `Tag IDs in this page's scripts: ${ids.join(", ")}.`
+    : "No tag IDs in this page's script or frame addresses.";
 }
 
 function render() {
   state.renderQueued = false;
-  const summary = EventloomAnalyzer.summarize(
-    state.records,
-    state.scan?.containers || []
-  );
-  elements.eventCount.textContent = String(summary.events);
-  elements.eventWord.textContent = summary.events === 1 ? "event" : "events";
-  updateStatusLine(summary);
-  renderTicks();
-  elements.exportButton.disabled = state.records.length === 0;
+  // While live, the log follows new lines unless the user scrolled up.
+  const scroller = elements.shell;
+  const followed =
+    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
 
-  const visible = filteredRecords().slice().reverse();
-  renderTimeline(visible);
+  elements.eventCount.textContent = String(state.records.length);
+  elements.eventWord.textContent = state.records.length === 1 ? "event" : "events";
+  updateStatusLine();
+  renderTicks();
+  updateTabs();
+  updateTagLine();
+  elements.exportButton.disabled = state.records.length === 0;
+  elements.liveButton.classList.toggle("is-live", state.live);
+
+  const visible = filteredRecords();
+  const added = renderTimeline(visible);
   elements.emptyState.hidden = visible.length > 0;
+  elements.logTable.classList.toggle("is-empty", visible.length === 0);
 
   if (!visible.length) {
     if (state.leftTabId !== null) {
-      showEmpty(
-        "Different tab selected",
-        "Click the Eventloom icon to inspect this tab."
-      );
+      showEmpty("Another tab is in front.", "Click the Eventloom icon to inspect it.");
     } else if (state.accessExpired) {
       showEmpty(
-        "Page access expired",
-        "Chrome removes temporary access after navigation. Click the Eventloom icon again on the loaded page."
+        "Chrome withdrew access after the page changed.",
+        "Click the Eventloom icon again."
       );
     } else if (!state.scan) {
-      showEmpty(
-        "Scanning this page",
-        "Eventloom is looking for data layers and tag containers."
-      );
+      showEmpty("Reading the data layer…", "");
     } else if (state.protected) {
-      showEmpty(
-        "Chrome protects this page",
-        "Extensions cannot inspect Chrome settings, the Web Store, new-tab pages, or some browser-owned URLs. Open a normal website and click Eventloom again."
-      );
+      showEmpty("Chrome does not let extensions read this page.", "");
     } else if (state.records.length === 0) {
       showEmpty(
-        "No data layer entries yet",
         state.scan.layers.length
-          ? "A data layer exists but is empty. Start live capture to watch new pushes."
-          : "No array-based data layer was found. Rescan after the page creates one, then start live capture."
+          ? "The data layer is empty."
+          : "This page has no data layer yet.",
+        "Start live to watch new pushes."
       );
     } else {
-      showEmpty(
-        "No matching events",
-        "Try another filter, layer, or search term."
-      );
+      showEmpty("No events match.", "");
     }
   }
 
-  const suffix = visible.length === state.records.length
-    ? `${state.records.length} captured`
-    : `${visible.length} of ${state.records.length}`;
-  elements.timelineMeta.textContent = state.live
-    ? `· ${suffix} · watching new pushes`
-    : `· ${suffix} · page snapshot`;
+  elements.timelineMeta.textContent = visible.length === state.records.length
+    ? `${state.records.length} events`
+    : `${visible.length} of ${state.records.length} events`;
+
+  if (state.live && added && followed) {
+    scroller.scrollTop = scroller.scrollHeight;
+  }
 }
 
 function queueRender() {
@@ -514,6 +657,7 @@ async function scanPage({ announceResult = false } = {}) {
 
     state.scan = scan;
     state.records = EventloomAnalyzer.analyzeScan(scan);
+    state.firstLiveAt = null;
     updatePageContext(scan.page);
     updateLayerSelect();
     elements.liveButton.disabled = false;
@@ -549,7 +693,7 @@ async function startLive() {
     await executeFiles(["bridge-main.js"], "MAIN");
     state.live = true;
     elements.liveButton.classList.add("is-live");
-    elements.liveButtonLabel.textContent = "Stop";
+    elements.liveButtonLabel.textContent = "Stop live";
     reportLive();
     setStatus("", "live");
     announce("Live data layer capture started.");
@@ -650,15 +794,33 @@ function bindEvents() {
     state.layer = event.currentTarget.value;
     render();
   });
-  for (const button of elements.filterButtons) {
-    button.addEventListener("click", () => {
-      state.filter = button.dataset.filter;
-      for (const sibling of elements.filterButtons) {
-        sibling.setAttribute("aria-pressed", String(sibling === button));
-      }
-      render();
+  const selectTab = (button, focus = false) => {
+    state.filter = button.dataset.filter;
+    for (const sibling of elements.filterButtons) {
+      const selected = sibling === button;
+      sibling.setAttribute("aria-selected", String(selected));
+      sibling.tabIndex = selected ? 0 : -1;
+    }
+    elements.logTable.setAttribute("aria-labelledby", button.id);
+    if (focus) button.focus();
+    render();
+  };
+  elements.filterButtons.forEach((button, index) => {
+    button.addEventListener("click", () => selectTab(button));
+    // Arrow keys move between tabs, as in any tab list.
+    button.addEventListener("keydown", (event) => {
+      const last = elements.filterButtons.length - 1;
+      const next = {
+        ArrowRight: index === last ? 0 : index + 1,
+        ArrowLeft: index === 0 ? last : index - 1,
+        Home: 0,
+        End: last
+      }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectTab(elements.filterButtons[next], true);
     });
-  }
+  });
   elements.liveButton.addEventListener("click", () => {
     if (state.live) {
       stopLive();

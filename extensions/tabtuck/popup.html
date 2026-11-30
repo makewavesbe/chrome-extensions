@@ -23,182 +23,106 @@
         <div class="hero-graphic tab-strip" id="tab-strip" aria-hidden="true"></div>
       </header>
 
-      <section class="library" aria-labelledby="tab-library-heading">
-        <h2 class="label" id="tab-library-heading">Tab library</h2>
-        <div class="lib-tools">
-          <div class="seg" role="tablist" aria-label="Saved tab views">
-            <button
-              class="t-tab"
-              id="sleeping-view-tab"
-              type="button"
-              role="tab"
-              aria-selected="true"
-              aria-controls="sleeping-panel"
-              tabindex="0"
-            >
-              Sleeping <span class="seg-count" id="sleeping-view-count">0</span>
-            </button>
-            <button
-              class="t-tab"
-              id="shelf-view-tab"
-              type="button"
-              role="tab"
-              aria-selected="false"
-              aria-controls="shelf-panel"
-              tabindex="-1"
-            >
-              Shelf <span class="seg-count" id="shelf-view-count">0</span>
-            </button>
-          </div>
-          <label class="search-field">
-            <span class="sr-only">Search saved tabs</span>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="8.5" cy="8.5" r="4.75"></circle>
-              <path d="m12 12 4 4"></path>
-            </svg>
-            <input id="library-search" type="search" placeholder="Search" autocomplete="off" />
-          </label>
-        </div>
+      <div class="tabs" role="tablist" aria-label="TabTuck views">
+        <button id="window-view-tab" type="button" role="tab" aria-selected="true" aria-controls="window-panel" tabindex="0">This window</button>
+        <button id="shelf-view-tab" type="button" role="tab" aria-selected="false" aria-controls="shelf-panel" tabindex="-1">Shelf <span id="shelf-view-count">0</span></button>
+        <button class="tabs-end" id="settings-view-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1">Settings</button>
+      </div>
 
-        <div class="lib-panel" id="sleeping-panel" role="tabpanel" aria-labelledby="sleeping-view-tab">
-          <div class="card">
-            <ul class="tab-list" id="sleeping-list"></ul>
-            <div class="empty" id="empty-state">
-              <strong>No sleeping tabs</strong>
-              <span>Park a tab and it will appear here.</span>
-            </div>
-          </div>
-          <div class="lib-foot">
-            <p class="lib-note">
-              <span><b id="deep-count">0</b> deep</span> ·
-              <span><b id="eligible-count">0</b> ready</span> ·
-              <span><b id="protected-count">0</b> protected</span>
-            </p>
-            <button class="text-btn" id="stash-sleeping" type="button">Move to Shelf</button>
-          </div>
-        </div>
+      <section class="view" id="window-panel" role="tabpanel" aria-labelledby="window-view-tab">
+        <ul class="sheet tab-rows" id="window-list" aria-label="Tabs in this window"></ul>
+        <h2 class="title" id="other-heading" hidden>Other windows</h2>
+        <ul class="sheet tab-rows" id="other-list" aria-labelledby="other-heading" hidden></ul>
+      </section>
 
-        <div class="lib-panel" id="shelf-panel" role="tabpanel" aria-labelledby="shelf-view-tab" hidden>
-          <div class="card">
-            <ul class="tab-list" id="shelf-list"></ul>
-            <div class="empty" id="shelf-empty-state">
-              <strong>Your Shelf is empty</strong>
-              <span>Move sleeping tabs here to clear the tab bar.</span>
-            </div>
+      <section class="view" id="shelf-panel" role="tabpanel" aria-labelledby="shelf-view-tab" hidden>
+        <label class="search-field">
+          <span class="sr-only">Search the Shelf</span>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="4.75"></circle>
+            <path d="m12 12 4 4"></path>
+          </svg>
+          <input id="library-search" type="search" placeholder="Search the Shelf" autocomplete="off" />
+        </label>
+        <div class="sheet">
+          <ul class="tab-rows" id="shelf-list" aria-label="Tabs on the Shelf"></ul>
+          <p class="sheet-line" id="shelf-empty-state">Nothing on the Shelf yet. Move sleeping tabs here to clear the tab bar.</p>
+        </div>
+        <div class="view-actions">
+          <button class="mini" id="stash-sleeping" type="button">Move sleeping tabs to Shelf</button>
+          <button class="mini" id="export-shelf" type="button">Export shelf</button>
+          <button class="mini" id="open-all-shelf" type="button">Open all</button>
+        </div>
+        <p class="hint">Shelf items live only in this extension. Export them before you remove TabTuck.</p>
+      </section>
+
+      <section class="view" id="settings-panel" role="tabpanel" aria-labelledby="settings-view-tab" hidden>
+        <div class="sheet settings">
+          <div class="set-row">
+            <span class="set-text">
+              <span class="set-name">Automatic</span>
+              <span class="set-sub">Quietly park tabs you stop using</span>
+            </span>
+            <button class="switch" id="auto-toggle" type="button" role="switch" aria-label="Automatic tab sleeping" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>
           </div>
-          <div class="lib-foot">
-            <p class="lib-note">Shelf items live only in this extension.</p>
-            <button class="text-btn" id="export-shelf" type="button">Export shelf</button>
-            <button class="text-btn" id="open-all-shelf" type="button">Open all</button>
+          <div class="set-row">
+            <label class="set-text set-name" for="idle-minutes">Sleep after</label>
+            <span class="select-wrap">
+              <select id="idle-minutes">
+                <option value="10">10 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="120">2 hours</option>
+                <option value="240">4 hours</option>
+              </select>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+            </span>
           </div>
+          <div class="set-row">
+            <span class="set-text">
+              <span class="set-name">Deep sleep</span>
+              <span class="set-sub">Discard parked pages for maximum savings</span>
+            </span>
+            <button class="switch" id="deep-toggle" type="button" role="switch" aria-label="Deep sleep parked tabs" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>
+          </div>
+          <div class="set-row" id="site-row">
+            <span class="set-text">
+              <span class="set-name">Keep this site awake</span>
+              <span class="set-sub" id="site-host">Unavailable on this page</span>
+            </span>
+            <button class="switch" id="site-toggle" type="button" role="switch" aria-label="Keep this site awake" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>
+          </div>
+          <h2 class="set-head">Safeguards</h2>
+          <div class="set-row">
+            <span class="set-text set-name">Protect pinned tabs</span>
+            <button class="switch" id="pinned-toggle" type="button" role="switch" aria-label="Protect pinned tabs" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>
+          </div>
+          <div class="set-row">
+            <span class="set-text set-name">Protect tabs playing audio</span>
+            <button class="switch" id="audio-toggle" type="button" role="switch" aria-label="Protect tabs playing audio" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>
+          </div>
+          <div class="set-row">
+            <span class="set-text set-name">Protect videos you have started</span>
+            <button class="switch" id="video-toggle" type="button" role="switch" aria-label="Protect videos you have started" aria-checked="false" data-on="false"><span class="switch-thumb"></span></button>
+          </div>
+          <p class="set-row set-sub">Tabs with unsaved form changes are always protected.</p>
+          <form class="set-row domain-form" id="domain-form" novalidate>
+            <span class="set-text">
+              <label class="set-name" for="domain-input">Never sleep these sites</label>
+              <span class="set-sub" id="domain-help">Add a domain once to protect it and its subdomains.</span>
+              <span class="domain-input-row">
+                <input id="domain-input" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="example.com" aria-describedby="domain-help domain-error" />
+                <button class="mini" type="submit">Add</button>
+              </span>
+              <span id="domain-error" class="domain-error" role="status"></span>
+              <ul class="domain-list" id="domain-list" aria-label="Sites that never sleep"></ul>
+            </span>
+          </form>
         </div>
       </section>
 
-      <h2 class="label" id="automatic-heading">Automatic</h2>
-      <div class="card" role="group" aria-labelledby="automatic-heading">
-        <div class="row set">
-          <span class="row-main">
-            <span class="row-title">Automatic</span>
-            <span class="row-sub">Quietly park tabs you stop using</span>
-          </span>
-          <button class="switch" id="auto-toggle" type="button" role="switch" aria-label="Automatic tab sleeping" aria-checked="false" data-on="false">
-            <span class="switch-thumb"></span>
-          </button>
-        </div>
-        <div class="row set">
-          <label class="row-main row-title" for="idle-minutes">Sleep after</label>
-          <span class="select-wrap">
-            <select id="idle-minutes">
-              <option value="10">10 minutes</option>
-              <option value="15">15 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="60">1 hour</option>
-              <option value="120">2 hours</option>
-              <option value="240">4 hours</option>
-            </select>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-          </span>
-        </div>
-        <div class="row set">
-          <span class="row-main">
-            <span class="row-title">Deep sleep</span>
-            <span class="row-sub">Discard parked pages for maximum savings</span>
-          </span>
-          <button class="switch" id="deep-toggle" type="button" role="switch" aria-label="Deep sleep parked tabs" aria-checked="false" data-on="false">
-            <span class="switch-thumb"></span>
-          </button>
-        </div>
-        <div class="row set" id="site-row">
-          <span class="row-main">
-            <span class="row-title">Keep this site awake</span>
-            <span class="row-sub" id="site-host">Unavailable on this page</span>
-          </span>
-          <button class="switch" id="site-toggle" type="button" role="switch" aria-label="Keep this site awake" aria-checked="false" data-on="false">
-            <span class="switch-thumb"></span>
-          </button>
-        </div>
-      </div>
-
-      <details class="card safeguards">
-        <summary class="row set">
-          <span class="row-main">
-            <span class="row-title">Safeguards</span>
-            <span class="row-sub">Pinned · video · forms · never-sleep sites</span>
-          </span>
-          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-        </summary>
-        <div class="row set">
-          <span class="row-main row-title">Protect pinned tabs</span>
-          <button class="switch" id="pinned-toggle" type="button" role="switch" aria-label="Protect pinned tabs" aria-checked="false" data-on="false">
-            <span class="switch-thumb"></span>
-          </button>
-        </div>
-        <div class="row set">
-          <span class="row-main row-title">Protect tabs playing audio</span>
-          <button class="switch" id="audio-toggle" type="button" role="switch" aria-label="Protect tabs playing audio" aria-checked="false" data-on="false">
-            <span class="switch-thumb"></span>
-          </button>
-        </div>
-        <div class="row set">
-          <span class="row-main row-title">Protect videos you have started</span>
-          <button class="switch" id="video-toggle" type="button" role="switch" aria-label="Protect videos you have started" aria-checked="false" data-on="false">
-            <span class="switch-thumb"></span>
-          </button>
-        </div>
-        <div class="row">
-          <svg class="row-icon" viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M10 2.5 17 5v4.7c0 4.1-2.8 6.7-7 7.8-4.2-1.1-7-3.7-7-7.8V5l7-2.5Z" />
-            <path d="m7.2 10 1.8 1.8 3.8-4" />
-          </svg>
-          <span class="row-main row-sub">Tabs with unsaved form changes are always protected.</span>
-        </div>
-        <form class="row domain-form" id="domain-form" novalidate>
-          <span class="row-main">
-            <label class="row-title" for="domain-input">Never sleep these sites</label>
-            <span class="row-sub" id="domain-help">Add a domain once to protect it and its subdomains.</span>
-            <span class="domain-input-row">
-              <input
-                id="domain-input"
-                type="text"
-                inputmode="url"
-                autocomplete="off"
-                autocapitalize="none"
-                spellcheck="false"
-                placeholder="example.com"
-                aria-describedby="domain-help domain-error"
-              />
-              <button class="text-btn" type="submit">Add</button>
-            </span>
-            <span id="domain-error" class="domain-error" role="status"></span>
-            <ul class="domain-list" id="domain-list" aria-label="Sites that never sleep"></ul>
-          </span>
-        </form>
-      </details>
-
       <div class="bar glass">
-        <button class="bar-round glass" id="sleep-current" type="button" aria-label="Sleep this tab" title="Sleep this tab">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A8 8 0 0 1 9.5 5 8 8 0 1 0 19 14.5z" /></svg>
-        </button>
         <button class="bar-round glass" id="wake-all" type="button" aria-label="Wake all" title="Wake all">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3.5"></circle>

@@ -6,7 +6,6 @@
 
   const elements = {
     categoryBar: document.querySelector("#category-bar"),
-    categoryFilter: document.querySelector("#category-filter"),
     copyReport: document.querySelector("#copy-report"),
     pageHost: document.querySelector("#page-host"),
     refresh: document.querySelector("#refresh"),
@@ -21,11 +20,11 @@
   };
 
   const state = {
-    activeCategory: "All",
     currentOriginPattern: "",
     currentTab: null,
     detections: [],
-    filterKey: "",
+    expanded: new Set(),
+    openId: "",
     isScanning: false,
     needsPermission: false,
     pendingScan: false,
@@ -157,17 +156,7 @@
       segment.append(label);
       bar.append(segment);
     }
-    updateCategoryBarActive();
     requestAnimationFrame(markFittingLabels);
-  }
-
-  function updateCategoryBarActive() {
-    for (const segment of elements.categoryBar.children) {
-      segment.dataset.active = String(
-        state.activeCategory === "All" ||
-          segment.dataset.category === state.activeCategory
-      );
-    }
   }
 
   function setScanning(scanning) {
@@ -175,12 +164,7 @@
     elements.refresh.disabled = scanning;
     if (scanning) {
       setStatus("Scanning", "", "scanning");
-      elements.results.innerHTML = `
-        <div class="card empty">
-          <strong>Reading this page</strong>
-          <span>Matching local technology signatures…</span>
-        </div>
-      `;
+      showLine("Reading this page and matching local signatures…");
     }
   }
 
@@ -214,12 +198,6 @@
   function filteredDetections() {
     const query = state.query.toLocaleLowerCase();
     return state.detections.filter((technology) => {
-      if (
-        state.activeCategory !== "All" &&
-        technology.category !== state.activeCategory
-      ) {
-        return false;
-      }
       if (!query) return true;
       const haystack = [
         technology.name,
@@ -231,116 +209,211 @@
     });
   }
 
-  // Buttons are only rebuilt when the categories themselves change (a new
-  // scan); a click just moves aria-pressed, so keyboard focus stays put.
-  function renderFilters() {
-    const counts = categoryCounts();
-    const categories = ["All", ...counts.map(([category]) => category)];
-    if (!categories.includes(state.activeCategory)) {
-      state.activeCategory = "All";
-    }
+  // ---------- The sheet: every category, what was found in it ----------
 
-    const key = JSON.stringify(counts);
-    if (key !== state.filterKey) {
-      state.filterKey = key;
-      elements.categoryFilter.replaceChildren();
-      for (const category of categories) {
-        const count = category === "All"
-          ? state.detections.length
-          : counts.find(([name]) => name === category)[1];
-        const button = document.createElement("button");
-        button.type = "button";
-        button.dataset.category = category;
-        button.append(category);
-        const number = document.createElement("span");
-        number.textContent = String(count);
-        button.append(number);
-        elements.categoryFilter.append(button);
+  const CATEGORY_LABELS = { Framework: "Frameworks" };
+  const SHOWN_PER_CATEGORY = 3;
+
+  function line(text) {
+    const paragraph = document.createElement("p");
+    paragraph.className = "line";
+    paragraph.textContent = text;
+    return paragraph;
+  }
+
+  function showLine(text) {
+    state.openId = "";
+    elements.results.replaceChildren(line(text));
+  }
+
+  // Only a match that is not strong says how sure it is.
+  function confidenceWord(confidence) {
+    if (confidence >= 90) return "";
+    if (confidence >= 75) return "likely";
+    return "possible";
+  }
+
+  function evidenceId(technology) {
+    return `evidence-${technology.id.replace(/[^a-z0-9-]/gi, "-")}`;
+  }
+
+  function nameButton(technology) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tech-name";
+    button.dataset.id = technology.id;
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", evidenceId(technology));
+    button.append(technology.name);
+    const word = confidenceWord(technology.confidence);
+    if (word) {
+      const note = document.createElement("span");
+      note.className = "tech-confidence";
+      note.textContent = ` ${word}`;
+      button.append(note);
+    }
+    return button;
+  }
+
+  // Each name keeps its comma, so a line never starts with one.
+  function appendNames(cell, technologies, startWithComma) {
+    const items = cell.querySelectorAll(".tech-item");
+    if (startWithComma && items.length) items[items.length - 1].append(",");
+    technologies.forEach((technology, index) => {
+      if (cell.childNodes.length) cell.append(" ");
+      const item = document.createElement("span");
+      item.className = "tech-item";
+      item.append(nameButton(technology));
+      if (index < technologies.length - 1) item.append(",");
+      cell.append(item);
+    });
+  }
+
+  // "HubSpot asset" under HubSpot reads as "Asset".
+  function evidenceLabel(label, name) {
+    if (label.toLowerCase().startsWith(`${name.toLowerCase()} `)) {
+      const rest = label.slice(name.length + 1);
+      return rest.charAt(0).toUpperCase() + rest.slice(1);
+    }
+    return label;
+  }
+
+  function buildEvidence(technology) {
+    const block = document.createElement("dd");
+    block.className = "tech-evidence";
+    block.id = evidenceId(technology);
+    block.dataset.id = technology.id;
+
+    const head = document.createElement("div");
+    head.className = "tech-evidence-head";
+    const title = document.createElement("strong");
+    title.textContent = technology.name;
+    const about = document.createElement("span");
+    about.className = "muted";
+    const word = confidenceWord(technology.confidence);
+    about.textContent = word ? `· ${word} match` : `· ${technology.summary}`;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "mini tech-close";
+    close.textContent = "Close";
+    close.setAttribute("aria-label", `Close evidence for ${technology.name}`);
+    head.append(title, about, close);
+
+    const list = document.createElement("dl");
+    list.className = "tech-evidence-list";
+    for (const { label, value } of technology.evidence) {
+      const term = document.createElement("dt");
+      term.textContent = evidenceLabel(label, technology.name);
+      const detail = document.createElement("dd");
+      detail.className = "mono";
+      detail.textContent = value;
+      list.append(term, detail);
+    }
+    block.append(head, list);
+    return block;
+  }
+
+  function findTechnology(id) {
+    return state.detections.find((technology) => technology.id === id);
+  }
+
+  // One evidence block open at a time, directly under its category row.
+  function setOpen(id, { focusName = false } = {}) {
+    const sheet = elements.results.querySelector(".tech-sheet");
+    if (!sheet) return;
+    sheet.querySelector(".tech-evidence")?.remove();
+    for (const button of sheet.querySelectorAll(".tech-name[aria-expanded='true']")) {
+      button.setAttribute("aria-expanded", "false");
+    }
+    const previous = state.openId;
+    state.openId = id;
+    if (!id) {
+      if (focusName && previous) {
+        sheet.querySelector(`.tech-name[data-id="${CSS.escape(previous)}"]`)?.focus();
       }
+      return;
     }
-    elements.categoryFilter.hidden = state.detections.length === 0;
-    updatePressed();
-  }
-
-  function updatePressed() {
-    for (const button of elements.categoryFilter.children) {
-      button.setAttribute(
-        "aria-pressed",
-        String(button.dataset.category === state.activeCategory)
-      );
+    const technology = findTechnology(id);
+    const button = sheet.querySelector(`.tech-name[data-id="${CSS.escape(id)}"]`);
+    if (!technology || !button) {
+      state.openId = "";
+      return;
     }
-    updateCategoryBarActive();
-  }
-
-  function renderTechnology(technology) {
-    const evidence = technology.evidence.map(({ label, value }) => `
-      <li>
-        <span>${escapeHtml(label)}</span>
-        <code>${escapeHtml(value)}</code>
-      </li>
-    `).join("");
-
-    return `
-      <details class="technology">
-        <summary class="row">
-          <span class="row-main">
-            <span class="row-title">${escapeHtml(technology.name)}</span>
-            <span class="row-sub">${escapeHtml(technology.summary)}</span>
-          </span>
-          <span class="row-end" title="Signature confidence: ${technology.confidence}%">
-            ${confidenceLabel(technology.confidence)}
-            <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
-          </span>
-        </summary>
-        <div class="evidence">
-          <p>Why Stackprint detected it</p>
-          <ul>${evidence}</ul>
-        </div>
-      </details>
-    `;
-  }
-
-  function emptyCard(title, message) {
-    return `
-      <div class="card empty">
-        <strong>${escapeHtml(title)}</strong>
-        <span>${escapeHtml(message)}</span>
-      </div>
-    `;
+    button.setAttribute("aria-expanded", "true");
+    button.closest("dd").after(buildEvidence(technology));
   }
 
   function renderResults() {
+    if (!state.report) return;
     const filtered = filteredDetections();
-    if (!filtered.length) {
-      elements.results.innerHTML = state.detections.length
-        ? emptyCard("Nothing matches", "No detected technology matches this filter.")
-        : emptyCard("No matches yet", "No supported technology signatures were found on this page.");
+    const filtering = Boolean(state.query);
+    const known = [
+      ...CATEGORY_ORDER,
+      ...unique(state.detections.map(({ category }) => category))
+        .filter((category) => !CATEGORY_ORDER.includes(category))
+    ];
+
+    if (filtering && !filtered.length) {
+      showLine("No technology on this page matches the filter.");
       return;
     }
 
-    const groups = categoryCounts()
-      .map(([category]) => ({
-        category,
-        technologies: filtered.filter(
-          (technology) => technology.category === category
-        )
-      }))
-      .filter(({ technologies }) => technologies.length);
+    const sheet = document.createElement("dl");
+    sheet.className = "sheet kv tech-sheet";
+    for (const category of known) {
+      const technologies = filtered.filter((technology) => technology.category === category);
+      const term = document.createElement("dt");
+      term.textContent = CATEGORY_LABELS[category] || category;
+      const cell = document.createElement("dd");
+      cell.dataset.category = category;
+      if (!technologies.length) {
+        cell.className = "muted";
+        cell.textContent = filtering ? "no match" : "none found";
+      } else {
+        const showAll = state.expanded.has(category) || filtering;
+        const shown = showAll ? technologies : technologies.slice(0, SHOWN_PER_CATEGORY);
+        appendNames(cell, shown, false);
+        const rest = technologies.length - shown.length;
+        if (rest > 0) {
+          cell.append(" ");
+          const more = document.createElement("button");
+          more.type = "button";
+          more.className = "mini tech-more";
+          more.dataset.category = category;
+          more.textContent = `+${rest}`;
+          more.setAttribute("aria-label", `Show ${rest} more in ${category}`);
+          cell.append(more);
+        }
+      }
+      sheet.append(term, cell);
+    }
+    elements.results.replaceChildren(sheet);
+    // Keep the open evidence across a filter change when its name is shown.
+    if (state.openId) setOpen(state.openId);
+  }
 
-    elements.results.innerHTML = groups.map(({ category, technologies }) => {
-      const id = `group-${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-      return `
-        <h2 class="label" id="${id}">${escapeHtml(category)} · ${technologies.length}</h2>
-        <section class="card" aria-labelledby="${id}">
-          ${technologies.map(renderTechnology).join("")}
-        </section>
-      `;
-    }).join("");
+  // Reveals the rest of a category in place; focus moves to the first new name.
+  function revealMore(button) {
+    const category = button.dataset.category;
+    state.expanded.add(category);
+    const cell = button.closest("dd");
+    const technologies = filteredDetections()
+      .filter((technology) => technology.category === category);
+    const already = cell.querySelectorAll(".tech-name").length;
+    if (button.previousSibling?.nodeType === Node.TEXT_NODE) button.previousSibling.remove();
+    button.remove();
+    const firstNew = technologies[already];
+    appendNames(cell, technologies.slice(already), true);
+    if (firstNew) {
+      cell.querySelector(`.tech-name[data-id="${CSS.escape(firstNew.id)}"]`)?.focus();
+    }
   }
 
   function renderReport(report) {
     state.report = report;
     state.detections = report.detections;
+    state.expanded = new Set();
+    state.openId = "";
     const categories = new Set(
       state.detections.map(({ category }) => category)
     );
@@ -357,7 +430,6 @@
       `${report.elapsedMs} ms`,
       state.detections.length ? "ready" : "empty"
     );
-    renderFilters();
     renderCategoryBar();
     renderResults();
   }
@@ -368,7 +440,6 @@
     setCount(null);
     elements.copyReport.disabled = true;
     elements.search.disabled = true;
-    renderFilters();
     renderCategoryBar();
   }
 
@@ -378,9 +449,8 @@
     elements.pageHost.textContent = hostname(tab.url);
     setStatus("Permission needed", "", "permission");
     setPrimary("Allow and scan");
-    elements.results.innerHTML = emptyCard(
-      `Scan ${hostname(tab.url)}`,
-      "Stackprint will borrow access to this exact site, inspect it locally, then release access."
+    showLine(
+      `Stackprint needs your OK to read ${hostname(tab.url)}. It borrows access to this one site for this scan and releases it right after.`
     );
   }
 
@@ -389,16 +459,13 @@
     state.needsPermission = false;
     elements.pageHost.textContent = hostname(tab?.url || "");
     setStatus("Protected by Chrome", "", "protected");
-    elements.results.innerHTML = emptyCard(
-      "This page cannot be scanned",
-      "Chrome blocks extensions on browser pages, the Web Store, and some built-in documents."
-    );
+    showLine("Chrome does not let extensions read browser pages, the Web Store or some built-in documents.");
   }
 
   function renderFailure(heading, message) {
     clearReport();
     setStatus("Scan failed", "", "error");
-    elements.results.innerHTML = emptyCard(heading, message);
+    showLine(`${heading}: ${message}`);
   }
 
   function looksLikeAccessError(error) {
@@ -614,15 +681,27 @@
     renderResults();
   });
 
-  elements.categoryFilter.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-category]");
-    if (!button) return;
-    state.activeCategory = button.dataset.category;
-    updatePressed();
-    renderResults();
+  elements.results.addEventListener("click", (event) => {
+    const more = event.target.closest(".tech-more");
+    if (more) {
+      revealMore(more);
+      return;
+    }
+    if (event.target.closest(".tech-close")) {
+      setOpen("", { focusName: true });
+      return;
+    }
+    const name = event.target.closest(".tech-name");
+    if (!name) return;
+    setOpen(state.openId === name.dataset.id ? "" : name.dataset.id);
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.openId) {
+      event.preventDefault();
+      setOpen("", { focusName: true });
+      return;
+    }
     if (
       (event.metaKey || event.ctrlKey) &&
       event.key.toLowerCase() === "k" &&

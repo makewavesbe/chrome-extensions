@@ -4,13 +4,10 @@ const pageHost = document.getElementById("page-host");
 const pageHeight = document.getElementById("page-height");
 const frameCount = document.getElementById("frame-count");
 const framesGraphic = document.getElementById("frames");
-const titleLabel = document.getElementById("page-title");
-const dimensionsLabel = document.getElementById("dimensions");
 const detailLabel = document.getElementById("detail");
-const preview = document.getElementById("preview");
-const previewHeading = document.getElementById("preview-heading");
+const miniature = document.getElementById("miniature");
+const miniFrames = document.getElementById("mini-frames");
 const resultImage = document.getElementById("result-image");
-const message = document.getElementById("message");
 const captureButton = document.getElementById("capture");
 const downloadButton = document.getElementById("download");
 const againButton = document.getElementById("again");
@@ -27,9 +24,18 @@ let outputUrl = "";
 let capturing = false;
 let readRun = 0;
 
-function setStatus(state, label) {
+// The sheet says one thing at a time: a status line and a grey line under it.
+function setStatus(state, label, detail) {
   hero.dataset.state = state;
   statusText.textContent = label;
+  if (detail !== undefined) detailLabel.textContent = detail;
+}
+
+class CaptureError extends Error {
+  constructor(title, hint) {
+    super(title);
+    this.hint = hint;
+  }
 }
 
 function host(url) {
@@ -44,16 +50,54 @@ function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-function showMessage(text, state = "error") {
-  message.textContent = text;
-  message.dataset.state = state;
-  message.hidden = false;
+function showError(title, hint = "") {
+  setStatus("issue", title, hint);
+  captureButton.disabled = !metrics || Boolean(metrics.innerScroller);
 }
 
-function showError(text) {
-  showMessage(text, "error");
-  setStatus("issue", "Couldn’t capture");
-  captureButton.disabled = !metrics || Boolean(metrics.innerScroller);
+// ---------- Page miniature ----------
+// A box with the page's real aspect ratio, one segment per frame. Each
+// segment shows its captured frame as it arrives; afterwards the stitched
+// image replaces them.
+const MINI_WIDTH = 96;
+const MINI_MAX_HEIGHT = 280;
+
+function sizeMiniature(width, height) {
+  const ratio = height / Math.max(1, width);
+  const full = Math.round(MINI_WIDTH * ratio);
+  miniature.style.setProperty("--mini-h", `${Math.max(40, Math.min(full, MINI_MAX_HEIGHT))}px`);
+  miniFrames.style.height = `${Math.max(40, full)}px`;
+  miniature.classList.toggle("is-capped", full > MINI_MAX_HEIGHT);
+}
+
+// captured: [{ url, scrollY }], viewport and total heights in page px.
+function renderMiniature(totalHeight, viewportHeight, captured, total) {
+  const segments = [];
+  const scale = (value) => `${(value / Math.max(1, totalHeight)) * 100}%`;
+  let nextY = 0;
+  for (let index = 0; index < total; index += 1) {
+    const frame = captured[index];
+    const top = frame ? frame.scrollY : Math.min(nextY, Math.max(0, totalHeight - viewportHeight));
+    nextY = top + viewportHeight;
+    const segment = document.createElement("span");
+    segment.className = "mini-frame";
+    segment.style.top = scale(top);
+    segment.style.height = scale(Math.min(viewportHeight, totalHeight));
+    if (frame) {
+      segment.dataset.state = "done";
+      segment.style.backgroundImage = `url("${frame.url}")`;
+    }
+    segments.push(segment);
+  }
+  miniFrames.replaceChildren(...segments);
+}
+
+function resetMiniature() {
+  miniFrames.replaceChildren();
+  resultImage.hidden = true;
+  miniFrames.hidden = false;
+  miniature.disabled = true;
+  miniature.setAttribute("aria-label", "Page miniature");
 }
 
 function safeFilename(text) {
@@ -89,7 +133,7 @@ function renderFrames(total, done) {
   const percent = Math.round((done / Math.max(1, total)) * 100);
   framesGraphic.setAttribute("aria-valuenow", String(percent));
   framesGraphic.setAttribute("aria-valuetext", `${done} of ${total} frames captured`);
-  frameCount.textContent = `${total} ${total === 1 ? "frame" : "frames"} · `;
+  frameCount.textContent = `${total} ${total === 1 ? "frame" : "frames"}`;
 }
 
 function clearFrames() {
@@ -101,6 +145,7 @@ function releaseOutput() {
   if (outputUrl) URL.revokeObjectURL(outputUrl);
   outputUrl = "";
   resultImage.removeAttribute("src");
+  resetMiniature();
 }
 
 // Runs in the page. Removes what a capture added. Without arguments it uses
@@ -168,22 +213,18 @@ async function readPage() {
   if (run !== readRun) return;
   tab = activeTab || null;
   metrics = null;
-  message.hidden = true;
   captureButton.disabled = true;
   pageHeight.textContent = "—";
   clearFrames();
   pageHost.textContent = host((tab && tab.url) || "");
 
   if (!tab || !Number.isInteger(tab.id) || !/^https?:|^file:/.test(tab.url || "")) {
-    titleLabel.textContent = "Unavailable on this Chrome page";
-    dimensionsLabel.textContent = "Protected by Chrome";
-    detailLabel.textContent = "Open a regular website to capture it";
-    setStatus("empty", "Protected");
+    resetMiniature();
+    setStatus("empty", "Chrome does not allow captures of this page.", "Open a regular website and capture it there.");
     return;
   }
 
-  titleLabel.textContent = tab.title || new URL(tab.url).hostname;
-  titleLabel.title = titleLabel.textContent;
+  setStatus("busy", "Reading page", "");
   try {
     // A capture that was cut off (the popup closed mid-way) can leave its
     // style behind; put the page back before measuring it.
@@ -198,31 +239,32 @@ async function readPage() {
     });
     if (run !== readRun) return;
     metrics = result;
-    dimensionsLabel.textContent =
-      `${metrics.width.toLocaleString()} × ${metrics.height.toLocaleString()} px`;
+    resetMiniature();
 
     if (metrics.innerScroller) {
       pageHeight.textContent = "—";
-      detailLabel.textContent = "Nothing leaves this browser";
-      showMessage(
-        "This page scrolls inside a box on the page, not the window itself. " +
-          "Tallframe can only capture pages whose window scrolls, so it would save just what is on screen.",
-        "warn"
+      setStatus(
+        "issue",
+        "This page scrolls inside a box, not the window.",
+        "Tallframe can only capture pages whose window scrolls; here it would save just what is on screen."
       );
-      setStatus("issue", "Can’t capture this layout");
       return;
     }
 
     pageHeight.textContent = `${metrics.height.toLocaleString()} px`;
     const frames = frameTotal(metrics.height, metrics.viewportHeight);
     renderFrames(frames, 0);
-    detailLabel.textContent = "Fixed overlays appear once · nothing leaves this browser";
-    if (restored) showMessage("A capture that was cut off had left the page changed; it has been put back.", "warn");
+    sizeMiniature(metrics.viewportWidth, metrics.height);
+    renderMiniature(metrics.height, metrics.viewportHeight, [], frames);
     captureButton.disabled = false;
-    setStatus("ok", "Ready");
+    if (restored) {
+      setStatus("ok", "An interrupted capture had left this page changed. It is put back.", "Ready to capture again; nothing leaves this browser.");
+    } else {
+      setStatus("ok", `Ready to capture ${frames} ${frames === 1 ? "frame" : "frames"}.`, "Leave the tab alone while it scrolls. Nothing leaves this browser.");
+    }
   } catch {
     if (run !== readRun) return;
-    showError("Chrome would not let Tallframe read this page.");
+    showError("Chrome would not let Tallframe read this page.", "Click the toolbar icon on the page and try again.");
   }
 }
 
@@ -378,7 +420,7 @@ async function stitchFrames(frames, totalHeight, viewportWidth, viewportHeight) 
 async function assertStillOnTab() {
   const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
   if (!active || active.id !== tab.id) {
-    throw new Error("You switched tabs, so the capture stopped. Go back to the page and capture again.");
+    throw new CaptureError("You switched tabs, so the capture stopped.", "Go back to the page and capture again.");
   }
 }
 
@@ -386,11 +428,9 @@ async function capturePage() {
   if (!tab || !metrics || metrics.innerScroller || capturing) return;
   capturing = true;
   releaseOutput();
-  message.hidden = true;
-  preview.hidden = true;
-  previewHeading.hidden = true;
   captureButton.disabled = true;
-  setStatus("busy", "Capturing");
+  sizeMiniature(metrics.viewportWidth, metrics.height);
+  setStatus("busy", "Capturing", "Leave the tab alone while it scrolls.");
 
   // The background puts the page back if this popup closes mid-capture.
   let port = null;
@@ -443,6 +483,8 @@ async function capturePage() {
         ? frames.length
         : frames.length + frameTotal(bottom - latestMetrics.scrollY, latestMetrics.viewportHeight);
       renderFrames(total, frames.length);
+      sizeMiniature(latestMetrics.viewportWidth, latestMetrics.totalHeight);
+      renderMiniature(latestMetrics.totalHeight, latestMetrics.viewportHeight, frames, total);
       pageHeight.textContent = `${latestMetrics.totalHeight.toLocaleString()} px`;
       setStatus("busy", `Capturing ${frames.length} of ${total}`);
       if (done) break;
@@ -452,7 +494,7 @@ async function capturePage() {
       targetY = nextY;
     }
 
-    setStatus("busy", "Stitching");
+    setStatus("busy", "Stitching the frames");
     outputUrl = await stitchFrames(
       frames,
       latestMetrics.totalHeight,
@@ -460,22 +502,21 @@ async function capturePage() {
       latestMetrics.viewportHeight
     );
     resultImage.src = outputUrl;
-    preview.hidden = false;
-    previewHeading.hidden = false;
+    resultImage.hidden = false;
+    miniFrames.hidden = true;
+    miniature.disabled = false;
+    miniature.setAttribute("aria-label", "Open the full image in a new tab");
     captureButton.hidden = true;
     downloadButton.hidden = false;
     againButton.hidden = false;
-    dimensionsLabel.textContent =
-      `${latestMetrics.viewportWidth.toLocaleString()} × ` +
-      `${latestMetrics.totalHeight.toLocaleString()} px page`;
-    detailLabel.textContent = "PNG ready · kept only in this panel";
-    setStatus("ok", "Ready to save");
-  } catch (error) {
-    showError(
-      error instanceof Error
-        ? error.message
-        : "The page changed while Tallframe was capturing it."
+    setStatus(
+      "ok",
+      `Captured ${frames.length} ${frames.length === 1 ? "frame" : "frames"}.`,
+      `A ${latestMetrics.viewportWidth.toLocaleString()} × ${latestMetrics.totalHeight.toLocaleString()} px PNG, kept only here until you save it. Click the image to see it full size.`
     );
+  } catch (error) {
+    if (error instanceof CaptureError) showError(error.message, error.hint);
+    else showError("Couldn’t capture this page.", error instanceof Error ? error.message : "The page changed while Tallframe was capturing it.");
   } finally {
     await restorePage();
     try {
@@ -490,10 +531,27 @@ async function capturePage() {
 
 captureButton.addEventListener("click", capturePage);
 
+// The full image opens in a background tab first and is brought forward once
+// it has loaded: bringing it forward closes a popup, and the blob URL dies
+// with the popup.
+miniature.addEventListener("click", async () => {
+  if (!outputUrl) return;
+  const opened = await chrome.tabs.create({ url: outputUrl, active: false });
+  const show = () => chrome.tabs.update(opened.id, { active: true }).catch(() => {});
+  const listener = (tabId, change) => {
+    if (tabId !== opened.id || change.status !== "complete") return;
+    chrome.tabs.onUpdated.removeListener(listener);
+    show();
+  };
+  chrome.tabs.onUpdated.addListener(listener);
+  setTimeout(() => {
+    chrome.tabs.onUpdated.removeListener(listener);
+    show();
+  }, 3000);
+});
+
 againButton.addEventListener("click", () => {
   releaseOutput();
-  preview.hidden = true;
-  previewHeading.hidden = true;
   downloadButton.hidden = true;
   againButton.hidden = true;
   captureButton.hidden = false;
@@ -503,16 +561,16 @@ againButton.addEventListener("click", () => {
 downloadButton.addEventListener("click", async () => {
   if (!outputUrl) return;
   downloadButton.disabled = true;
-  setStatus("busy", "Saving");
+  setStatus("busy", "Saving", "Chrome asks where to save the PNG.");
   try {
     await chrome.downloads.download({
       url: outputUrl,
       filename: safeFilename(tab.title || "full-page"),
       saveAs: true
     });
-    setStatus("ok", "Saved");
+    setStatus("ok", "Saved.", "Capture again for a fresh image, or download another copy.");
   } catch {
-    showError("Chrome could not save this PNG.");
+    showError("Chrome could not save this PNG.", "Try Download PNG again.");
   } finally {
     downloadButton.disabled = false;
   }

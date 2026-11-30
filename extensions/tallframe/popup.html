@@ -19,7 +19,7 @@
         <div class="hero-line">
           <span class="hero-number" id="page-height">—</span>
           <span class="hero-status">
-            <span id="frame-count"></span><span id="status" role="status" aria-live="polite">Reading page</span>
+            <span id="frame-count"></span>
           </span>
         </div>
         <div
@@ -33,23 +33,16 @@
         ></div>
       </header>
 
-      <h2 class="label" id="capture-heading">Current page</h2>
-      <div class="card" aria-labelledby="capture-heading">
-        <div class="row">
-          <span class="row-main">
-            <span class="row-title" id="page-title">Reading page…</span>
-            <span class="row-sub" id="dimensions">Inspecting size…</span>
-            <span class="row-sub" id="detail">Nothing leaves this browser</span>
-          </span>
-          <span class="chip" data-state="ok">Local only</span>
+      <section class="sheet capture" aria-label="Capture">
+        <button class="miniature" id="miniature" type="button" disabled aria-label="Page miniature">
+          <span class="mini-frames" id="mini-frames"></span>
+          <img id="result-image" alt="" hidden />
+        </button>
+        <div class="capture-text">
+          <p class="capture-status" id="status" role="status" aria-live="polite">Reading page</p>
+          <p class="hint" id="detail">Nothing leaves this browser.</p>
         </div>
-        <p class="row message" id="message" role="alert" hidden></p>
-      </div>
-
-      <h2 class="label" id="preview-heading" hidden>Preview</h2>
-      <div class="card preview" id="preview" hidden>
-        <img id="result-image" alt="Full-page screenshot preview" />
-      </div>
+      </section>
 
       <div class="bar glass">
         <button class="bar-round glass" id="again" type="button" aria-label="Capture again" title="Capture again" hidden>

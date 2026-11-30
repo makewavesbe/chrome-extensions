@@ -394,6 +394,158 @@ html[data-surface="panel"] .hero-pin {
   color: var(--muted);
 }
 
+/* ---------- Structure: one main view per panel ----------
+   A panel leads with one view shaped like its subject. Use a sheet for that
+   view; do not wrap every row or group in its own card. */
+
+.sheet {
+  flex: none;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--card);
+}
+
+.title {
+  padding: 6px var(--i) 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hint {
+  padding: 0 var(--i);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Underlined tabs for switching the main view (not for filtering a list). */
+.tabs {
+  display: flex;
+  gap: 16px;
+  padding: 0 var(--i);
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.tabs button {
+  padding: 9px 0 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected="true"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--ac-text);
+}
+
+.tabs .tabs-end {
+  margin-left: auto;
+}
+
+/* A real table: set grid-template-columns on .table, every row follows it. */
+.table {
+  --cols: 1fr auto;
+}
+
+.thead,
+.trow {
+  display: grid;
+  grid-template-columns: var(--cols);
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px var(--i);
+}
+
+.thead {
+  padding-top: 8px;
+  padding-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.trow {
+  font-size: 12.5px;
+}
+
+.trow + .trow {
+  border-top: 0.5px solid var(--hairline);
+}
+
+.trow[aria-expanded="true"],
+.trow.is-open {
+  background: color-mix(in srgb, var(--control) 55%, transparent);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Label and value, for a sheet of properties. */
+.kv {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 7px 12px;
+  margin: 0;
+  padding: 11px var(--i);
+  font-size: 12.5px;
+}
+
+.kv dt {
+  color: var(--muted);
+}
+
+.kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A small action inside a row. */
+.mini {
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--control);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mini:hover {
+  background: var(--control-hover);
+}
+
+/* A flag written on the thing it is about. */
+.flag {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.flag[data-state="error"] {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
 /* ---------- Controls ---------- */
 
 .seg {

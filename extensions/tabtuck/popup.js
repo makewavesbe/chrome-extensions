@@ -9,14 +9,15 @@ const controls = {
   site: $("#site-toggle"),
 };
 
-const sleepingList = $("#sleeping-list");
+const windowList = $("#window-list");
+const otherList = $("#other-list");
+const otherHeading = $("#other-heading");
 const shelfList = $("#shelf-list");
 const domainList = $("#domain-list");
-const emptyState = $("#empty-state");
 const shelfEmptyState = $("#shelf-empty-state");
 const toast = $("#toast");
 const tabStrip = $("#tab-strip");
-const viewTabs = [...document.querySelectorAll(".t-tab")];
+const viewTabs = [...document.querySelectorAll('[role="tab"]')];
 const MAX_TAB_CELLS = 40;
 let toastTimer;
 let refreshTimer;
@@ -48,98 +49,123 @@ function readableHost(url) {
   }
 }
 
-function createWakeGlyph() {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.classList.add("wake-glyph");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M8 7h9v9M17 7 7 17");
-  svg.append(path);
-  return svg;
+// Chrome's own favicon cache (the "favicon" permission): no network request
+// from the panel, and it works for sleeping and shelved tabs alike.
+function faviconFor(pageUrl) {
+  if (!/^https?:/i.test(pageUrl || "")) return "icons/icon-32.png";
+  const url = new URL(chrome.runtime.getURL("/_favicon/"));
+  url.searchParams.set("pageUrl", pageUrl);
+  url.searchParams.set("size", "32");
+  return url.toString();
 }
 
-function createTabCopy(titleText, detailText) {
-  const copy = document.createElement("span");
-  copy.className = "row-main";
-  const title = document.createElement("span");
-  title.className = "row-title";
-  title.textContent = titleText;
-  const detail = document.createElement("span");
-  detail.className = "row-sub";
-  detail.textContent = detailText;
-  copy.append(title, detail);
-  return copy;
-}
-
-function createSleepingRow(tab) {
-  const item = document.createElement("li");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "row tab-row";
-  button.dataset.key = `sleeping-${tab.id}`;
-  button.setAttribute("aria-label", `Open ${tab.title} and show its wake page`);
-
-  const favicon = document.createElement("img");
-  favicon.className = "tab-favicon";
-  favicon.alt = "";
-  favicon.src = tab.favicon || "icons/icon-32.png";
-  favicon.addEventListener(
+function favicon(pageUrl) {
+  const image = document.createElement("img");
+  image.className = "tab-favicon";
+  image.alt = "";
+  image.src = faviconFor(pageUrl);
+  image.addEventListener(
     "error",
     () => {
-      favicon.src = "icons/icon-32.png";
+      image.src = "icons/icon-32.png";
     },
     { once: true }
   );
-  const copy = createTabCopy(
-    tab.title,
-    `${readableHost(tab.url)} · ${tab.deep ? "deep sleep" : "sleeping"}`
-  );
+  return image;
+}
 
-  button.append(favicon, copy, createWakeGlyph());
+function mini(label, key, ariaLabel, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mini";
+  button.textContent = label;
+  button.dataset.key = key;
+  button.setAttribute("aria-label", ariaLabel);
   button.addEventListener("click", async () => {
     button.disabled = true;
-    const result = await send("wakeTab", { tabId: tab.id });
-    if (!result?.woke) {
+    try {
+      await onClick();
+    } finally {
       button.disabled = false;
-      showToast(result?.error || "This tab could not be opened");
     }
   });
-  item.append(button);
+  return button;
+}
+
+// One tab: favicon, title, and at the right its one action or why it has none.
+function createTabRow(tab) {
+  const item = document.createElement("li");
+  item.className = "tab-row";
+  if (tab.sleeping) item.dataset.state = "sleeping";
+  if (tab.active) item.dataset.active = "true";
+
+  const title = document.createElement("span");
+  title.className = "tab-title";
+  title.textContent = tab.title;
+  title.title = tab.url ? `${tab.title}\n${readableHost(tab.url)}` : tab.title;
+
+  const end = document.createElement("span");
+  end.className = "tab-end";
+  const words = tab.sleeping
+    ? tab.deep
+      ? "deep sleep"
+      : "asleep"
+    : tab.active
+      ? "in view"
+      : tab.canSleep
+        ? ""
+        : tab.note;
+  if (words) {
+    const note = document.createElement("span");
+    note.className = "tab-note";
+    note.textContent = words;
+    end.append(note);
+  }
+  if (tab.sleeping) {
+    end.append(
+      mini("Wake", `wake-${tab.id}`, `Wake ${tab.title}`, async () => {
+        const result = await send("wakeTab", { tabId: tab.id, activate: false });
+        if (!result?.woke) showToast(result?.error || "This tab could not be woken");
+        await refresh();
+      })
+    );
+  } else if (tab.canSleep) {
+    end.append(
+      mini("Sleep", `sleep-${tab.id}`, `Sleep ${tab.title}`, async () => {
+        const result = await send("sleepTab", { tabId: tab.id });
+        if (!result?.slept) {
+          showToast(result?.reason || result?.error || "This tab could not sleep");
+        }
+        await refresh();
+      })
+    );
+  }
+
+  item.append(favicon(tab.url), title, end);
   return item;
 }
 
 function createShelfRow(tab) {
   const item = document.createElement("li");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "row tab-row";
-  button.dataset.key = `shelf-${tab.id}`;
-  button.setAttribute("aria-label", `Open ${tab.title} from the Shelf`);
-
-  const favicon = document.createElement("img");
-  favicon.className = "tab-favicon";
-  favicon.alt = "";
-  favicon.src = tab.favicon || "icons/icon-32.png";
-  favicon.addEventListener(
-    "error",
-    () => {
-      favicon.src = "icons/icon-32.png";
-    },
-    { once: true }
+  item.className = "tab-row";
+  const title = document.createElement("span");
+  title.className = "tab-title";
+  title.textContent = tab.title;
+  const end = document.createElement("span");
+  end.className = "tab-end";
+  const host = document.createElement("span");
+  host.className = "tab-note";
+  host.textContent = readableHost(tab.url);
+  end.append(
+    host,
+    mini("Open", `shelf-${tab.id}`, `Open ${tab.title} from the Shelf`, async () => {
+      const result = await send("openShelfItem", { itemId: tab.id });
+      if (!result?.opened) {
+        showToast(result?.error || "This saved tab could not be opened");
+      }
+    })
   );
-  const copy = createTabCopy(tab.title, `${readableHost(tab.url)} · on Shelf`);
-
-  button.append(favicon, copy, createWakeGlyph());
-  button.addEventListener("click", async () => {
-    button.disabled = true;
-    const result = await send("openShelfItem", { itemId: tab.id });
-    if (!result?.opened) {
-      button.disabled = false;
-      showToast(result?.error || "This saved tab could not be opened");
-    }
-  });
-  item.append(button);
+  item.append(favicon(tab.url), title, end);
   return item;
 }
 
@@ -193,52 +219,20 @@ function renderDomains(domains) {
   rebuildKeepingFocus(domainList, domains.map(createDomainChip));
 }
 
-function matching(items) {
-  const query = $("#library-search").value.trim().toLocaleLowerCase();
-  if (!query) return items;
-  return items.filter((item) =>
-    `${item.title} ${item.url}`.toLocaleLowerCase().includes(query)
-  );
-}
-
-function updateEmptyState(element, visibleCount, totalCount) {
-  const title = element.querySelector("strong");
-  const note = element.querySelector("span");
-  if (visibleCount > 0) {
-    element.hidden = true;
-    return;
-  }
-
-  element.hidden = false;
-  if (totalCount > 0) {
-    title.textContent = "No matches";
-    note.textContent = "Try a different title or website.";
-  } else if (element === emptyState) {
-    title.textContent = "No sleeping tabs";
-    note.textContent = "Park a tab and it will appear here.";
-  } else {
-    title.textContent = "Your Shelf is empty";
-    note.textContent = "Move sleeping tabs here to clear the tab bar.";
-  }
-}
-
-function renderLibrary() {
+function renderShelf() {
   if (!snapshot) return;
-  const visibleSleeping = matching(snapshot.sleepingTabs);
-  const visibleShelf = matching(snapshot.shelfTabs);
-
-  rebuildKeepingFocus(sleepingList, visibleSleeping.map(createSleepingRow));
-  rebuildKeepingFocus(shelfList, visibleShelf.map(createShelfRow));
-  updateEmptyState(
-    emptyState,
-    visibleSleeping.length,
-    snapshot.sleepingTabs.length
-  );
-  updateEmptyState(
-    shelfEmptyState,
-    visibleShelf.length,
-    snapshot.shelfTabs.length
-  );
+  const query = $("#library-search").value.trim().toLocaleLowerCase();
+  const all = snapshot.shelfTabs;
+  const visible = query
+    ? all.filter((item) =>
+        `${item.title} ${item.url}`.toLocaleLowerCase().includes(query)
+      )
+    : all;
+  rebuildKeepingFocus(shelfList, visible.map(createShelfRow));
+  shelfEmptyState.hidden = visible.length > 0;
+  shelfEmptyState.textContent = all.length
+    ? "No tab on the Shelf matches that search."
+    : "Nothing on the Shelf yet. Move sleeping tabs here to clear the tab bar.";
 }
 
 function idleLabel(minutes) {
@@ -265,20 +259,20 @@ function renderTabStrip(windowTabs = []) {
 
 function render(next) {
   snapshot = next;
-  const { totals, settings, current, sleepingTabs, shelfTabs } = next;
+  const { settings, current, shelfTabs } = next;
+  const rows = next.windowRows || [];
+  const asleepHere = rows.filter((row) => row.sleeping).length;
 
-  $("#sleeping-count").textContent = String(totals.sleeping);
-  $("#deep-count").textContent = String(totals.deep);
-  $("#eligible-count").textContent = String(totals.eligible);
-  $("#protected-count").textContent = String(totals.protected);
-
-  $("#hero-note").textContent =
-    `${totals.total} tab${totals.total === 1 ? "" : "s"} open · ` +
-    (settings.autoSleep
-      ? `Auto after ${idleLabel(settings.idleMinutes)}`
-      : "Auto off");
+  $("#sleeping-count").textContent = String(asleepHere);
+  $("#hero-note").textContent = `of ${rows.length} tab${rows.length === 1 ? "" : "s"} in this window`;
   $("#hero-host").textContent = current?.host || "Current tab";
   renderTabStrip(next.windowTabs);
+
+  rebuildKeepingFocus(windowList, rows.map(createTabRow));
+  const others = next.otherSleeping || [];
+  otherHeading.hidden = others.length === 0;
+  otherList.hidden = others.length === 0;
+  rebuildKeepingFocus(otherList, others.map(createTabRow));
 
   setToggle(controls.auto, settings.autoSleep);
   setToggle(controls.deep, settings.deepSleep);
@@ -288,32 +282,20 @@ function render(next) {
   $("#idle-minutes").value = String(settings.idleMinutes);
   $("#idle-minutes").disabled = !settings.autoSleep;
 
-  // Stays clickable when the tab is protected: a click says why in a toast,
-  // and the tooltip names the reason before that.
-  const sleepCurrent = $("#sleep-current");
-  const sleepLabel = current?.canSleep
-    ? "Sleep this tab"
-    : `Sleep this tab · not now: ${current?.reason || "unavailable on this page"}`;
-  sleepCurrent.title = sleepLabel;
-  sleepCurrent.setAttribute("aria-label", sleepLabel);
-  sleepCurrent.setAttribute("aria-disabled", String(!current?.canSleep));
-
   const siteAvailable = Boolean(current?.host);
   controls.site.disabled = !siteAvailable;
-  $("#site-row").classList.toggle("is-disabled", !siteAvailable);
   $("#site-host").textContent = siteAvailable
     ? current.host
     : "Unavailable on this page";
   setToggle(controls.site, Boolean(current?.allowlisted));
 
-  $("#sleeping-view-count").textContent = String(sleepingTabs.length);
   $("#shelf-view-count").textContent = String(shelfTabs.length);
-  $("#wake-all").disabled = sleepingTabs.length === 0;
-  $("#stash-sleeping").disabled = sleepingTabs.length === 0;
+  $("#wake-all").disabled = next.sleepingTabs.length === 0;
+  $("#stash-sleeping").disabled = next.sleepingTabs.length === 0;
   $("#open-all-shelf").disabled = shelfTabs.length === 0;
   $("#export-shelf").disabled = shelfTabs.length === 0;
   renderDomains(settings.allowlist);
-  renderLibrary();
+  renderShelf();
 }
 
 async function refresh() {
@@ -323,6 +305,11 @@ async function refresh() {
     if (!result?.ok) throw new Error(result?.error || "Could not read tab state");
     render(result);
   } catch (error) {
+    windowList.replaceChildren();
+    const line = document.createElement("li");
+    line.className = "sheet-line";
+    line.textContent = "TabTuck could not read your tabs. Close and reopen it.";
+    windowList.append(line);
     showToast(error.message || "TabTuck could not connect");
   }
 }
@@ -337,10 +324,8 @@ function selectView(tab) {
     const selected = candidate === tab;
     candidate.setAttribute("aria-selected", String(selected));
     candidate.tabIndex = selected ? 0 : -1;
-    const panel = document.getElementById(candidate.getAttribute("aria-controls"));
-    panel.hidden = !selected;
+    document.getElementById(candidate.getAttribute("aria-controls")).hidden = !selected;
   });
-  renderLibrary();
 }
 
 viewTabs.forEach((tab, index) => {
@@ -360,7 +345,7 @@ viewTabs.forEach((tab, index) => {
   });
 });
 
-$("#library-search").addEventListener("input", renderLibrary);
+$("#library-search").addEventListener("input", renderShelf);
 
 function wireSettingToggle(control, key, messages) {
   control.addEventListener("click", async () => {
@@ -459,17 +444,6 @@ $("#idle-minutes").addEventListener("change", async (event) => {
   showToast(`Tabs will sleep after ${event.target.selectedOptions[0].textContent}`);
 });
 
-$("#sleep-current").addEventListener("click", async () => {
-  const button = $("#sleep-current");
-  button.disabled = true;
-  const result = await send("sleepCurrent");
-  button.disabled = false;
-  if (!result?.slept) {
-    showToast(result?.reason || result?.error || "This tab could not sleep");
-    await refresh();
-  }
-});
-
 $("#sleep-others").addEventListener("click", async () => {
   const button = $("#sleep-others");
   button.disabled = true;
@@ -515,7 +489,7 @@ $("#stash-sleeping").addEventListener("click", async () => {
       : "No tabs moved to the Shelf"
   );
   await refresh();
-  selectView($("#shelf-view-tab"));
+  selectView(document.getElementById("shelf-view-tab"));
 });
 
 // The Shelf closes tabs, so this list is the only copy of those addresses.

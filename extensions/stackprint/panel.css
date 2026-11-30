@@ -10,8 +10,7 @@
 }
 
 /* ---------- Hero graphic: the stack split by category ----------
-   One segment per category with results, as wide as its share. The segment
-   of the active category filter is solid; with "All" every segment is. */
+   One segment per category with results, as wide as its share. */
 
 .category-bar {
   display: flex;
@@ -31,15 +30,9 @@
   min-width: 6px;
   overflow: hidden;
   border-radius: 4px;
-  background: var(--hero-soft);
-  color: var(--on-ac);
-  font: 600 11.5px/1 var(--mono);
-  transition: background-color 160ms var(--ease-out);
-}
-
-.category-segment[data-active="true"] {
   background: var(--hero-solid);
   color: var(--ac-ink);
+  font: 600 11.5px/1 var(--mono);
 }
 
 .category-segment[data-fits="false"] span {
@@ -103,29 +96,7 @@
   opacity: 0.6;
 }
 
-/* Scrolls sideways when the categories do not fit. */
-.category-filter {
-  flex: none;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.category-filter button {
-  flex: none;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  padding-inline: 11px;
-  white-space: nowrap;
-}
-
-.category-filter button span {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.75;
-}
-
-/* ---------- Results ---------- */
+/* ---------- The sheet: category, then what was found in it ---------- */
 
 .results {
   display: flex;
@@ -133,78 +104,117 @@
   gap: 8px;
 }
 
-.technology > summary {
-  list-style: none;
-  cursor: pointer;
-}
-
-.technology > summary::-webkit-details-marker {
-  display: none;
-}
-
-.technology > summary:hover {
-  background: var(--control);
-}
-
-.technology > summary:focus-visible {
-  outline-offset: -2px;
-}
-
-.technology + .technology {
-  border-top: 0.5px solid var(--hairline);
-}
-
-.technology .row-title,
-.technology .row-sub {
-  display: block;
-}
-
-.technology .row-end {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 1px;
-}
-
-.chevron {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 160ms var(--ease-out);
-}
-
-.technology[open] .chevron {
-  transform: rotate(90deg);
-}
-
-.evidence {
-  padding: 0 var(--i) 12px;
-}
-
-.evidence p {
-  margin-bottom: 6px;
-  font-size: 12px;
+.line {
+  padding: 4px var(--i);
+  font-size: 12.5px;
   color: var(--muted);
 }
 
-.evidence li {
+.tech-sheet {
+  grid-template-columns: 104px minmax(0, 1fr);
+  row-gap: 0;
+  padding: 4px 0;
+}
+
+.tech-sheet > dt,
+.tech-sheet > dd {
+  padding: 7px 0;
+}
+
+.tech-sheet > dt {
+  padding-left: var(--i);
+}
+
+.tech-sheet > dd {
+  padding-right: var(--i);
+  line-height: 1.5;
+}
+
+.tech-name {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tech-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The open name is marked by an underline, not by colour alone. */
+.tech-name[aria-expanded="true"] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.tech-item {
+  white-space: nowrap;
+}
+
+.tech-confidence {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.tech-more {
+  vertical-align: 1px;
+}
+
+/* Evidence opens directly under its category row, across both columns. */
+.tech-sheet > .tech-evidence {
+  grid-column: 1 / -1;
+  margin: 2px 0 4px;
+  padding: 9px var(--i) 10px;
+  background: color-mix(in srgb, var(--control) 55%, transparent);
+}
+
+.tech-evidence-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+  font-size: 12.5px;
+}
+
+.tech-evidence-head strong {
+  flex: none;
+  white-space: nowrap;
+}
+
+.tech-evidence-head .muted {
+  flex: 1;
+  margin-left: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tech-close {
+  margin-left: 8px;
+  flex: none;
+}
+
+.tech-evidence-list {
   display: grid;
-  gap: 2px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  background: var(--bg);
+  /* The category column minus the padding, so values share its edge. */
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 8px 0 0;
   font-size: 12px;
 }
 
-.evidence li + li {
-  margin-top: 4px;
+.tech-evidence-list dt {
+  color: var(--muted);
 }
 
-.evidence code {
-  font: 11.5px/1.45 var(--mono);
+.tech-evidence-list dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }

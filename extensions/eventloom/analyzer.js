@@ -82,7 +82,7 @@
     return "custom";
   }
 
-  function findPersonalKeys(value, found = new Set(), depth = 0) {
+  function findPersonalKeys(value, found = new Set(), depth = 0, paths = [], path = []) {
     if (!value || typeof value !== "object" || depth > 6) return found;
     for (const [key, child] of Object.entries(value)) {
       const normalized = key
@@ -96,21 +96,32 @@
         part === "hash" || part === "hashed" || /^sha\d+$/.test(part) || part === "md5"
       );
       const containsPersonalToken =
-        !isHashed &&
         keyParts.includes("email") ||
         keyParts.includes("phone") ||
         keyParts.includes("address");
       if (!isHashed && (personalKeys.has(normalized) || containsPersonalToken)) {
         found.add(key);
+        paths.push([...path, key]);
       }
       if (child && typeof child === "object") {
-        findPersonalKeys(child, found, depth + 1);
+        findPersonalKeys(child, found, depth + 1, paths, [...path, key]);
       }
     }
     return found;
   }
 
-  function ecommerceIssues(entry, name) {
+  // Where the ecommerce object sits inside the entry, as a key path.
+  function ecommercePath(entry) {
+    const payload = eventPayload(entry);
+    const payloadPath = Array.isArray(entry) && isObject(entry[2]) ? ["2"] : [];
+    if (isObject(payload.ecommerce)) return [...payloadPath, "ecommerce"];
+    return payloadPath;
+  }
+
+  // Each problem names the key it concerns (path into the entry), a short
+  // label for the row, and the full reason. `missing` marks a key that should
+  // exist and does not.
+  function ecommerceProblems(entry, name) {
     const ecommerce = ecommercePayload(entry);
     if (!ecommerce) return [];
     // Custom event names still carry real ecommerce data when the payload
@@ -119,9 +130,14 @@
       isObject(eventPayload(entry).ecommerce) || "items" in ecommerce;
     if (!ecommerceEvents.has(name.toLowerCase()) && !carriesEcommerce) return [];
 
-    const issues = [];
+    const base = ecommercePath(entry);
+    const problems = [];
     if ("items" in ecommerce && !Array.isArray(ecommerce.items)) {
-      issues.push("ecommerce.items should be an array");
+      problems.push({
+        path: [...base, "items"],
+        short: "items not a list",
+        message: "ecommerce.items should be an array"
+      });
     }
     if (Array.isArray(ecommerce.items)) {
       const unnamed = ecommerce.items.filter((item) => {
@@ -131,24 +147,40 @@
         );
       }).length;
       if (unnamed) {
-        issues.push(
-          `${unnamed} item${unnamed === 1 ? "" : "s"} missing item_id or item_name`
-        );
+        problems.push({
+          path: [...base, "items"],
+          short: unnamed === 1 ? "item without id or name" : `${unnamed} items without id or name`,
+          message: `${unnamed} item${unnamed === 1 ? "" : "s"} missing item_id or item_name`
+        });
       }
     }
     if (name.toLowerCase() === "purchase" && !ecommerce.transaction_id) {
-      issues.push("Purchase is missing transaction_id");
+      problems.push({
+        path: [...base, "transaction_id"],
+        short: "no transaction_id",
+        message: "Purchase is missing transaction_id",
+        missing: !("transaction_id" in ecommerce)
+      });
     }
     if (
       ecommerce.value !== undefined &&
       typeof ecommerce.value !== "number"
     ) {
-      issues.push("ecommerce.value should be a number");
+      problems.push({
+        path: [...base, "value"],
+        short: typeof ecommerce.value === "string" ? "value is text" : "value not a number",
+        message: "ecommerce.value should be a number"
+      });
     }
     if (ecommerce.value !== undefined && !ecommerce.currency) {
-      issues.push("Value is present without currency");
+      problems.push({
+        path: [...base, "currency"],
+        short: "no currency",
+        message: "Value is present without currency",
+        missing: !("currency" in ecommerce)
+      });
     }
-    return issues;
+    return problems;
   }
 
   function analyzeEntry(
@@ -160,10 +192,19 @@
   ) {
     const name = eventName(entry);
     const type = eventType(entry, name);
-    const issues = ecommerceIssues(entry, name);
-    const personal = [...findPersonalKeys(entry)];
+    const problems = ecommerceProblems(entry, name);
+    const issues = problems.map((problem) => problem.message);
+    const personalPaths = [];
+    const personal = [...findPersonalKeys(entry, new Set(), 0, personalPaths)];
     if (personal.length) {
       issues.push(`Possible personal data keys: ${personal.join(", ")}`);
+      for (const path of personalPaths) {
+        problems.push({
+          path,
+          short: "personal data?",
+          message: `${path[path.length - 1]} looks like personal data`
+        });
+      }
     }
 
     return {
@@ -175,6 +216,7 @@
       name,
       type,
       issues,
+      problems,
       entry
     };
   }

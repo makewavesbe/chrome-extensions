@@ -67,14 +67,17 @@
       const rule = nestedRuleFor(obj, subRule);
       if (!rule) return;
       const where = Array.isArray(value) ? `${prop}[${i}]` : prop;
+      // `at` is the path to the object the property belongs in, `names` the
+      // property (or the one-of group), so the panel can draw the gap there.
+      const at = Array.isArray(value) ? [prop, i] : [prop];
       (rule.required || []).forEach((p) => {
         if (!present(obj[p])) {
-          issues.push({ level: "err", prop: `${where}.${p}`, msg: `missing required property` });
+          issues.push({ level: "err", prop: `${where}.${p}`, msg: `missing required property`, at, names: [p] });
         }
       });
       (rule.oneOf || []).forEach((group) => {
         if (!group.some((p) => present(obj[p]))) {
-          issues.push({ level: "err", prop: `${where}.${group.join(" / ")}`, msg: "at least one is required" });
+          issues.push({ level: "err", prop: `${where}.${group.join(" / ")}`, msg: "at least one is required", at, names: group });
         }
       });
     });
@@ -90,17 +93,17 @@
         known: false,
         deprecated: null,
         level: "err",
-        issues: [{ level: "err", prop: "(entry)", msg: "entry is not a JSON object" }]
+        issues: [{ level: "err", prop: "(entry)", msg: "entry is not a JSON object", at: [], names: [] }]
       };
     }
     const issues = [];
     const types = typesOf(item);
 
     if (types.length === 0) {
-      issues.push({ level: "err", prop: "@type", msg: "no @type declared" });
+      issues.push({ level: "err", prop: "@type", msg: "no @type declared", at: [], names: ["@type"] });
     }
     if (isTop && format !== "Microdata" && !present(item["@context"])) {
-      issues.push({ level: "suggest", prop: "@context", msg: "missing @context (expected schema.org)" });
+      issues.push({ level: "suggest", prop: "@context", msg: "missing @context (expected schema.org)", at: [], names: ["@context"] });
     }
 
     const resolved = resolveRule(types);
@@ -108,17 +111,17 @@
       const r = resolved.rule;
       (r.required || []).forEach((p) => {
         if (!present(item[p])) {
-          issues.push({ level: "err", prop: p, msg: "missing required property" });
+          issues.push({ level: "err", prop: p, msg: "missing required property", at: [], names: [p] });
         }
       });
       (r.oneOf || []).forEach((group) => {
         if (!group.some((p) => present(item[p]))) {
-          issues.push({ level: "err", prop: group.join(" / "), msg: "at least one is required" });
+          issues.push({ level: "err", prop: group.join(" / "), msg: "at least one is required", at: [], names: group });
         }
       });
       (r.recommended || []).forEach((p) => {
         if (!present(item[p])) {
-          issues.push({ level: "suggest", prop: p, msg: "recommended property missing" });
+          issues.push({ level: "suggest", prop: p, msg: "recommended property missing", at: [], names: [p] });
         }
       });
       if (r.nested) {

@@ -30,32 +30,49 @@
             title="Type a hex colour and press Enter"
           />
           <span class="hero-status">
-            <span class="nowrap"><span id="white-ratio">—</span> on white ·</span>
-            <span class="nowrap"><span id="black-ratio">—</span> on black ·</span>
-            <span class="nowrap" id="status" role="status" aria-live="polite">Ready</span>
+            <span id="status" role="status" aria-live="polite"></span>
           </span>
         </div>
-        <div class="hero-graphic history" id="history" role="group" aria-label="Recent colours"></div>
+        <div class="hero-graphic history-line">
+          <div class="history" id="history" role="group" aria-label="Recent colours"></div>
+          <span class="history-word" id="history-word">recent</span>
+          <button class="hero-clear" id="clear-history" type="button" aria-label="Clear recent colours" title="Clear recent colours">Clear</button>
+        </div>
       </header>
 
-      <h2 class="label" id="matches-heading">CSS match</h2>
-      <ul id="matches" class="card" aria-labelledby="matches-heading">
-        <li class="empty">
-          <strong>Looking for page variables</strong>
-          <span>Reading the custom properties on the page's root element…</span>
-        </li>
-      </ul>
+      <section class="sheet" aria-label="Contrast and page variables">
+        <div class="table contrast" role="table" aria-label="Contrast of this colour">
+          <div class="thead" role="row">
+            <span role="columnheader">On</span>
+            <span role="columnheader">Sample</span>
+            <span role="columnheader" class="num">Ratio</span>
+            <span role="columnheader">Good for</span>
+          </div>
+          <div class="trow" role="row">
+            <span role="rowheader">White</span>
+            <span role="cell"><span class="sample on-white" id="sample-white"><b>Aa</b> text</span></span>
+            <span role="cell" class="num mono" id="white-ratio">—</span>
+            <span role="cell" id="white-use">—</span>
+          </div>
+          <div class="trow" role="row">
+            <span role="rowheader">Black</span>
+            <span role="cell"><span class="sample on-black" id="sample-black"><b>Aa</b> text</span></span>
+            <span role="cell" class="num mono" id="black-ratio">—</span>
+            <span role="cell" id="black-use">—</span>
+          </div>
+        </div>
+
+        <h2 class="title" id="matches-heading">On this page</h2>
+        <div class="table matches" id="matches" aria-labelledby="matches-heading">
+          <p class="hint">Reading the page's root variables…</p>
+        </div>
+      </section>
 
       <div class="bar glass">
         <button class="bar-round glass" id="copy" type="button" aria-label="Copy hex" title="Copy hex">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="8" y="8" width="11" height="11" rx="2.5"></rect>
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
-          </svg>
-        </button>
-        <button class="bar-round glass" id="clear-history" type="button" aria-label="Clear recent colours" title="Clear recent colours">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"></path>
           </svg>
         </button>
         <button class="bar-primary" id="pick" type="button">Pick from screen</button>

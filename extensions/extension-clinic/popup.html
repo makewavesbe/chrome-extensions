@@ -17,37 +17,44 @@
           <span class="hero-host" id="page-host">Current tab</span>
         </div>
         <div class="hero-line">
-          <span class="hero-number"><span id="flagged-count">—</span> flagged</span>
+          <span class="hero-number"><span id="flagged-count">—</span> to check</span>
           <span class="hero-status" id="status" role="status" aria-live="polite">Scanning</span>
         </div>
         <div class="hero-graphic ext-cells" id="ext-cells" aria-hidden="true"></div>
       </header>
 
-      <div class="card test-card" id="isolation-bar" data-state="idle">
-        <div class="row">
-          <span class="dot" data-state="idle" aria-hidden="true"></span>
-          <span class="row-main">
-            <span class="row-title">Isolation test · <span id="isolation-verdict">Ready</span></span>
-            <span class="row-sub" id="isolation-status" role="status" aria-live="polite">Disable suspects, then reload</span>
-          </span>
-        </div>
+      <div class="tabs" role="tablist" aria-label="Extension Clinic views">
+        <button id="audit-view-tab" type="button" role="tab" aria-selected="true" aria-controls="audit-panel" tabindex="0">Audit</button>
+        <button id="culprit-view-tab" type="button" role="tab" aria-selected="false" aria-controls="culprit-panel" tabindex="-1">Find the culprit</button>
       </div>
 
-      <div class="list-tools">
-        <div class="seg filters" aria-label="Filter installed extensions">
-          <button type="button" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" data-filter="issues" aria-pressed="false">Flagged</button>
+      <section class="view" id="audit-panel" role="tabpanel" aria-labelledby="audit-view-tab">
+        <div class="sheet" id="signal-groups">
+          <p class="sheet-line">Reading installed extensions…</p>
         </div>
-      </div>
+        <details class="sheet fold" id="others-fold" hidden>
+          <summary class="fold-head"><span id="others-summary">Others look fine</span><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
+          <div id="other-groups"></div>
+        </details>
+      </section>
 
-      <div id="signal-groups" class="signal-groups">
-        <div class="card">
-          <div class="empty">
-            <strong>Reading installed extensions</strong>
-            <span>Checking their permissions and site access…</span>
+      <section class="view" id="culprit-panel" role="tabpanel" aria-labelledby="culprit-view-tab" hidden>
+        <div class="sheet culprit" id="isolation-bar" data-state="idle">
+          <h2 class="title" id="culprit-title">Which extension breaks this page?</h2>
+          <p class="hint" id="isolation-status" role="status" aria-live="polite">Open the page that misbehaves and press Start.</p>
+          <div class="question" id="question" hidden>
+            <p class="question-text" id="question-text">Is the page still broken?</p>
+            <div class="answers" id="answers">
+              <button class="answer" id="answer-broken" type="button">Still broken</button>
+              <button class="answer" id="answer-works" type="button">Works now</button>
+            </div>
           </div>
+          <details class="suspects" id="suspects" hidden>
+            <summary class="fold-head"><span id="suspects-summary">Suspects left</span><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
+            <div id="suspect-list"></div>
+          </details>
         </div>
-      </div>
+      </section>
 
       <div class="bar glass">
         <button class="bar-round glass" id="copy-report" type="button" aria-label="Copy extension audit report" title="Copy report" disabled>
@@ -62,12 +69,13 @@
             <path d="M19.5 4v3.8h-3.8"></path>
           </svg>
         </button>
-        <button class="bar-primary" id="run-isolation" type="button">Start the isolation test</button>
+        <button class="bar-primary" id="run-isolation" type="button">Find the culprit</button>
       </div>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script src="risk.js"></script>
+    <script src="halving.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

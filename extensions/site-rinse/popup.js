@@ -9,8 +9,15 @@ const clearButton = document.getElementById("clear");
 const reloadButton = document.getElementById("reload");
 const warning = document.getElementById("warning");
 const toast = document.getElementById("toast");
+const consequence = document.getElementById("consequence");
+const draftsHint = document.getElementById("drafts-hint");
 
-const DEFAULT_CLEAR_LABEL = "Clear selected data";
+// Ticked on every new site, when the site has that kind.
+const DEFAULT_TICKED = new Set(["localStorage", "cache"]);
+// Second-level labels under which anyone registers a site (co.uk, com.au).
+const PUBLIC_SECOND_LEVELS = new Set([
+  "ac", "co", "com", "edu", "gov", "go", "ltd", "ne", "net", "or", "org", "plc"
+]);
 // A second click this soon after arming is the same double-click, not a
 // confirmation.
 const ARM_GUARD_MS = 800;
@@ -60,11 +67,64 @@ function originOf(url) {
   }
 }
 
+function kindsLabel(count) {
+  return `${count} kind${count === 1 ? "" : "s"}`;
+}
+
+// Chrome clears cookies for the whole registrable domain. Without the public
+// suffix list this is the common case: the last two labels, or three under a
+// public second level such as co.uk. IP addresses and localhost stay as is.
+function registrableDomain(hostname) {
+  if (!hostname || /^[\d.]+$|^\[|^localhost$/.test(hostname)) return hostname;
+  const labels = hostname.split(".");
+  if (labels.length <= 2) return hostname;
+  const last = labels[labels.length - 1];
+  const second = labels[labels.length - 2];
+  const take = last.length === 2 && PUBLIC_SECOND_LEVELS.has(second) ? 3 : 2;
+  return labels.slice(-take).join(".");
+}
+
+function inputFor(name) {
+  return dataTypes.querySelector(`input[name="${name}"]`);
+}
+
+// One plain sentence: what pressing the button will do with these ticks.
+function updateConsequence() {
+  const selected = selectedTypes();
+  draftsHint.hidden = !(
+    origin &&
+    !inputFor("indexedDB").disabled &&
+    !inputFor("indexedDB").checked
+  );
+  if (!armed) clearButton.textContent = `Clear ${kindsLabel(selected.length)}`;
+  if (!origin) {
+    consequence.textContent = "Open a normal website to reset it.";
+    return;
+  }
+  const host = hostOf(origin);
+  if (!selected.length) {
+    consequence.textContent = `Tick what to clear for ${host}.`;
+    return;
+  }
+  const parts = [`This clears ${kindsLabel(selected.length)} for ${host}.`];
+  if (selected.includes("cookies")) {
+    parts.push(
+      `You will be signed out of ${registrableDomain(host)} and its subdomains.`
+    );
+  } else {
+    parts.push("You stay signed in.");
+  }
+  if (selected.includes("indexedDB")) {
+    parts.push("Drafts a web app has not synced yet are lost.");
+  }
+  consequence.textContent = parts.join(" ");
+}
+
 function disarm() {
   armed = false;
   warning.hidden = true;
   clearButton.dataset.armed = "false";
-  clearButton.textContent = DEFAULT_CLEAR_LABEL;
+  clearButton.textContent = `Clear ${kindsLabel(selectedTypes().length)}`;
   if (hero.dataset.state === "issue" && statusText.textContent === "Confirm") {
     setStatus("ok", "Ready");
   }
@@ -84,11 +144,27 @@ function renderKinds(found) {
     : "—";
 }
 
+// A kind the site does not have is greyed and cannot be ticked; null means
+// the count is unknown, so the kind stays available.
+function setAvailable(name, has) {
+  const input = inputFor(name);
+  const available = has !== false;
+  input.disabled = !available;
+  input.checked = available && DEFAULT_TICKED.has(name);
+  input.closest(".trow").dataset.empty = String(!available);
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 function setUnreadable(note) {
-  setRowText("local-count", note);
-  setRowText("database-count", note);
-  setRowText("cookie-count", `${note} · may sign you out`);
-  setRowText("worker-count", note);
+  for (const id of ["local-count", "database-count", "cookie-count", "worker-count"]) {
+    setRowText(id, note);
+  }
+  for (const name of ["localStorage", "cache", "indexedDB", "cookies", "serviceWorkers"]) {
+    setAvailable(name, null);
+  }
   renderKinds(null);
 }
 
@@ -117,7 +193,9 @@ async function inspect() {
     origin = null;
     originLabel.textContent = "Unavailable on this page";
     heroHost.textContent = "Current tab";
-    setUnreadable("Not available here");
+    setUnreadable("—");
+    dataTypes.disabled = true;
+    updateConsequence();
     setStatus("empty", "Protected");
     return;
   }
@@ -145,7 +223,10 @@ async function inspect() {
             : 0,
           databases: databases.length,
           caches: cacheNames.length,
-          worker: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)
+          worker: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+          workers: navigator.serviceWorker
+            ? (await navigator.serviceWorker.getRegistrations()).length
+            : 0
         };
       }
     });
@@ -156,34 +237,50 @@ async function inspect() {
   if (run !== inspectRun) return;
 
   if (result && typeof result === "object") {
-    setRowText("local-count", `${result.local} local · ${result.session} session entries`);
-    setRowText("database-count", `${result.databases} databases · ${result.caches} named caches`);
-    setRowText("cookie-count", `${result.cookies} script-visible cookies · may sign you out`);
+    const entries = result.local + result.session;
+    const workers = Math.max(result.workers || 0, result.worker ? 1 : 0);
+    setRowText("local-count", entries ? plural(entries, "entry").replace("entrys", "entries") : "none");
     setRowText(
-      "worker-count",
-      result.worker ? "A service worker controls this page" : "No active controller detected"
+      "database-count",
+      result.databases || result.caches
+        ? [
+            result.databases ? plural(result.databases, "database") : "",
+            result.caches ? plural(result.caches, "cache") : ""
+          ].filter(Boolean).join(" · ")
+        : "none"
     );
+    // document.cookie misses HttpOnly cookies, so this is a lower bound and
+    // Cookies is never greyed out.
+    setRowText("cookie-count", result.cookies ? `at least ${result.cookies}` : "none readable");
+    setRowText("worker-count", workers ? `${workers} registered` : "none");
+    setAvailable("localStorage", entries > 0);
+    setAvailable("cache", null);
+    setAvailable("indexedDB", result.databases + result.caches > 0);
+    setAvailable("cookies", null);
+    setAvailable("serviceWorkers", workers > 0);
     renderKinds({
-      storage: result.local + result.session > 0,
+      storage: entries > 0,
       databases: result.databases > 0,
       cache: result.caches > 0,
       cookies: result.cookies > 0,
-      workers: result.worker
+      workers: workers > 0
     });
   } else {
     // Clearing works through browsingData without page access; only the
     // counts are missing (side panel after a tab switch, blocked frames).
-    setUnreadable("Could not read · available to clear");
+    setUnreadable("not readable");
   }
 
   dataTypes.disabled = false;
   clearButton.disabled = selectedTypes().length === 0;
+  updateConsequence();
   setStatus("ok", result ? "Ready" : "Ready · counts unavailable");
 }
 
 dataTypes.addEventListener("change", () => {
   disarm();
   clearButton.disabled = selectedTypes().length === 0;
+  updateConsequence();
 });
 
 function arm(selected) {
@@ -191,8 +288,7 @@ function arm(selected) {
   armedAt = performance.now();
   warning.hidden = false;
   clearButton.dataset.armed = "true";
-  const kinds = `${selected.length} kind${selected.length === 1 ? "" : "s"}`;
-  clearButton.textContent = `Clear ${kinds} for ${hostOf(origin)}`;
+  clearButton.textContent = `Clear ${kindsLabel(selected.length)} for ${hostOf(origin)}`;
   setStatus("issue", "Confirm");
 }
 
@@ -270,12 +366,14 @@ clearButton.addEventListener("click", async () => {
   clearing = false;
   armed = false;
   clearButton.dataset.armed = "false";
-  clearButton.textContent = DEFAULT_CLEAR_LABEL;
+  clearButton.textContent = `Clear ${kindsLabel(selected.length)}`;
   warning.hidden = true;
   clearButton.hidden = true;
   reloadButton.hidden = false;
   dataTypes.disabled = true;
   setStatus("ok", "Cleared");
+  consequence.textContent = `Cleared ${kindsLabel(selected.length)} for ${hostOf(targetOrigin)}. Reload the page to load it fresh.`;
+  draftsHint.hidden = true;
   showToast(
     sessionCleared
       ? "Selected site data cleared"

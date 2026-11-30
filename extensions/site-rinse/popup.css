@@ -56,55 +56,66 @@
   opacity: 1;
 }
 
-/* ---------- Data rows ---------- */
+/* ---------- Kinds table ---------- */
 
-.data-types {
+.kinds-table {
+  --cols: 20px 1fr auto;
   margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
 }
 
-.data-types:disabled .data-row {
-  opacity: 0.55;
-  cursor: default;
+.kinds-table .thead,
+.kinds-table .trow {
+  align-items: center;
 }
 
-.data-row {
-  align-items: center;
+.kinds-table .trow {
+  min-height: 40px;
   cursor: pointer;
 }
 
-.data-row:hover {
+.kinds-table .trow:hover {
   background: color-mix(in srgb, var(--control) 55%, transparent);
 }
 
-.data-types:disabled .data-row:hover {
+/* A kind this site does not have: greyed, and it cannot be ticked. */
+.kinds-table .trow[data-empty="true"],
+.kinds-table:disabled .trow {
+  color: var(--muted);
+  cursor: default;
+}
+
+.kinds-table .trow[data-empty="true"]:hover,
+.kinds-table:disabled .trow:hover {
   background: none;
 }
 
-.data-row .row-title,
-.data-row .row-sub {
-  display: block;
+.kinds-table .num {
+  font-size: 12px;
+}
+
+.kinds-table .trow[data-empty="true"] .num {
+  color: var(--muted);
 }
 
 .check {
   appearance: none;
-  flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   margin: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--control-hover);
   cursor: inherit;
 }
 
 .check::after {
   content: "";
-  width: 9px;
-  height: 5px;
+  width: 8px;
+  height: 4px;
   border-bottom: 2px solid var(--card);
   border-left: 2px solid var(--card);
   opacity: 0;
@@ -119,10 +130,16 @@
   opacity: 1;
 }
 
-.note {
-  padding: 0 var(--i);
-  font-size: 12px;
-  color: var(--muted);
+/* Greyed and dashed: not available, not just unticked. */
+.check:disabled {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--hairline);
+}
+
+.consequence {
+  padding: 2px var(--i) 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .warning {

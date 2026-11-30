@@ -66,12 +66,12 @@
   background: var(--hero-solid);
 }
 
-/* ---------- Search and layer ---------- */
+/* ---------- Toolbar: search and layer in one compact row ---------- */
 
 .controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(104px, 34%);
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 32%);
+  gap: 6px;
 }
 
 .search-field,
@@ -80,8 +80,8 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 36px;
-  border-radius: 12px;
+  height: 32px;
+  border-radius: 10px;
   background: var(--card);
   color: var(--muted);
 }
@@ -95,8 +95,8 @@
 .search-field svg,
 .layer-field svg {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -129,7 +129,7 @@
 }
 
 .layer-field select {
-  padding: 0 28px 0 12px;
+  padding: 0 26px 0 12px;
   appearance: none;
   text-overflow: ellipsis;
   cursor: pointer;
@@ -141,13 +141,18 @@
   pointer-events: none;
 }
 
-/* ---------- Timeline ---------- */
+/* ---------- The log: one line per event, like a console ---------- */
 
-.timeline-label #timeline-meta {
+.tab-count {
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-.timeline-card:has(.timeline:empty) .timeline {
+.log-table {
+  --cols: 48px minmax(0, 1fr) auto;
+}
+
+.log-table.is-empty .thead {
   display: none;
 }
 
@@ -155,115 +160,142 @@
   border-top: 0.5px solid var(--hairline);
 }
 
-.event > summary {
-  list-style: none;
+.event > .trow {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
   cursor: pointer;
 }
 
-.event > summary::-webkit-details-marker {
-  display: none;
-}
-
-.event > summary:hover {
+.event > .trow:hover {
   background: var(--control);
 }
 
-.event > summary:focus-visible {
+.event > .trow:focus-visible {
   outline-offset: -2px;
 }
 
-.event .dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--muted);
+.event-time {
+  white-space: nowrap;
 }
 
-/* Same split as the hero ticks: commerce and consent filled. */
-.event[data-type="ecommerce"] .dot,
-.event[data-type="consent"] .dot {
-  background: var(--text);
-  box-shadow: none;
-}
-
-.event .row-title {
-  display: block;
-  font-family: var(--mono);
-  font-weight: 500;
-}
-
-.event .row-sub {
-  display: block;
-}
-
-.event .issue-count {
-  color: var(--warn);
-  font-weight: 600;
-}
-
-.event .row-end {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 1px;
-}
-
-.chevron {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 160ms var(--ease-out);
-}
-
-.event[open] .chevron {
-  transform: rotate(90deg);
-}
-
-.event-details {
-  padding: 0 var(--i) 12px calc(var(--i) + 18px);
-}
-
-.issues-list {
-  margin-bottom: 8px;
-  color: var(--warn);
-  font-size: 12px;
-}
-
-.issues-list li + li {
-  margin-top: 2px;
-}
-
-.json-wrap {
-  position: relative;
-  border-radius: 10px;
-  background: var(--bg);
-}
-
-.json-wrap pre {
-  max-height: 260px;
-  margin: 0;
-  overflow: auto;
-  padding: 10px 12px;
-  font: 11.5px/1.5 var(--mono);
-  white-space: pre-wrap;
+.event-name {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.copy-button {
+.event-name .flag {
+  display: inline-block;
+}
+
+.event-layer {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Expanded data sits under the event name, label and value. */
+.event-data {
+  position: relative;
+  padding: 2px var(--i) 10px calc(var(--i) + 58px);
+  background: color-mix(in srgb, var(--control) 55%, transparent);
+}
+
+.event-data .copy-button {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 3px 9px;
+  top: 2px;
+  right: var(--i);
+}
+
+.tree {
+  font: 12px/1.5 var(--mono);
+}
+
+.tree .tree {
+  grid-column: 1 / -1;
+  margin-left: 14px;
+}
+
+.tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 1px 0;
+}
+
+.event-data > .tree > .tree-row:first-child {
+  padding-right: 60px;
+}
+
+.tree .flag {
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.tree-key {
+  color: var(--muted);
+}
+
+.tree-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tree-toggle {
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: var(--control);
-  font-size: 11.5px;
-  font-weight: 600;
+  background: none;
+  color: var(--text);
+  font: inherit;
   cursor: pointer;
 }
 
-.copy-button:hover {
-  background: var(--control-hover);
+.tree-toggle::after {
+  content: " ▸";
+  color: var(--muted);
+}
+
+.tree-toggle[aria-expanded="true"]::after {
+  content: " ▾";
+}
+
+.tree-row > .tree {
+  flex-basis: 100%;
+}
+
+.tree-slot {
+  padding: 0 6px;
+  border: 1px dashed var(--warn);
+  border-radius: 4px;
+  color: var(--warn);
+  font: 600 11.5px/1.4 system-ui, sans-serif;
+}
+
+.log-empty {
+  padding: 12px var(--i);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ---------- Bar ---------- */
+
+.bar-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.live-mark {
+  display: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.bar-primary.is-live .live-mark {
+  display: block;
 }

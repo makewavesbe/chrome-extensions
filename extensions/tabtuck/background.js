@@ -338,6 +338,19 @@ function protectionReason(
   return "";
 }
 
+// Short words for the panel's tab list; the long reason stays for toasts.
+const REASON_WORDS = {
+  "Unsaved form changes": "unsaved text",
+  "Playing audio": "playing audio",
+  "Pinned tab": "pinned",
+  "Not checked yet · reload this tab": "not checked yet, reload once",
+  "Kept awake for this site": "never-sleep site",
+  "Private window": "private window",
+  "Video in progress": "video started",
+  "Chrome pages cannot sleep": "Chrome page",
+  "Still loading": "loading",
+};
+
 function buildSleepUrl(tab, key) {
   const params = new URLSearchParams({
     key,
@@ -505,8 +518,32 @@ async function restoreTab(tab, { activate = false } = {}) {
   }
 }
 
-async function wakeTab(tabId) {
-  return restoreTab(await chrome.tabs.get(tabId), { activate: true });
+async function wakeTab(tabId, activate = true) {
+  return restoreTab(await chrome.tabs.get(tabId), { activate });
+}
+
+// One tab from the panel's list: same safeguards as automatic sleep, read
+// fresh at the moment of the click.
+async function sleepOneTab(tabId) {
+  const [tab, settings, dirtyTabs, videoTabs, checkedTabs] = await Promise.all([
+    chrome.tabs.get(tabId),
+    getSettings(),
+    getDirtyTabs(),
+    getVideoTabs(),
+    getCheckedTabs(),
+  ]);
+  const reason = protectionReason(
+    tab,
+    settings,
+    dirtyTabs,
+    videoTabs,
+    checkedTabs,
+    { allowActive: true }
+  );
+  if (reason) return { slept: false, reason };
+  const slept = await parkTab(tab);
+  await refreshBadge();
+  return { slept, reason: slept ? "" : "Chrome could not park this tab" };
 }
 
 async function wakeAll() {
@@ -654,16 +691,46 @@ async function buildSnapshot() {
         allowActive: true,
       })
     : "No active tab";
-  // One cell per tab of the current window for the panel's tab strip.
-  const windowTabs = current
+  // The panel's main view: every tab of the current window in tab-strip
+  // order, with its state and, when it cannot sleep, the reason in words.
+  const rowFor = (tab) => {
+    const sleeping = isSleepingUrl(tab.url);
+    const details = sleeping
+      ? records[sleepKeyFromUrl(tab.url)] || fallbackDetailsFromUrl(tab.url)
+      : null;
+    const url = sleeping ? details.url || "" : tab.url || "";
+    const reason = sleeping
+      ? ""
+      : protectionReason(tab, settings, dirtyTabs, videoTabs, checkedTabs, {
+          allowActive: true,
+        });
+    return {
+      id: tab.id,
+      title: (sleeping ? details.title : tab.title) || hostOf(url) || "Tab",
+      url,
+      active: Boolean(current && tab.id === current.id),
+      sleeping,
+      deep: sleeping && Boolean(tab.discarded),
+      canSleep: !sleeping && !reason,
+      note: REASON_WORDS[reason] ?? (reason ? reason.toLowerCase() : ""),
+    };
+  };
+  const windowRows = current
     ? tabs
         .filter((tab) => tab.windowId === current.windowId)
         .sort((a, b) => a.index - b.index)
-        .map((tab) => ({
-          sleeping: isSleepingUrl(tab.url),
-          active: tab.id === current.id,
-        }))
+        .map(rowFor)
     : [];
+  const otherSleeping = tabs
+    .filter(
+      (tab) =>
+        isSleepingUrl(tab.url) && (!current || tab.windowId !== current.windowId)
+    )
+    .map(rowFor);
+  const windowTabs = windowRows.map((row) => ({
+    sleeping: row.sleeping,
+    active: row.active,
+  }));
   const sleepingTabs = sleeping.map((tab) => {
     const key = sleepKeyFromUrl(tab.url);
     const details = records[key] || fallbackDetailsFromUrl(tab.url);
@@ -704,6 +771,8 @@ async function buildSnapshot() {
         }
       : null,
     windowTabs,
+    windowRows,
+    otherSleeping,
     sleepingTabs,
     shelfTabs: [...shelfRecords].sort((a, b) => b.savedAt - a.savedAt),
   };
@@ -1039,7 +1108,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === "wakeTab") {
-      return { ok: true, woke: await wakeTab(message.tabId) };
+      return {
+        ok: true,
+        woke: await wakeTab(message.tabId, message.activate !== false),
+      };
+    }
+
+    if (message.type === "sleepTab") {
+      return { ok: true, ...(await sleepOneTab(message.tabId)) };
     }
 
     if (message.type === "wakeAll") {

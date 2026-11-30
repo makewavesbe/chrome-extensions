@@ -32,50 +32,43 @@
         </div>
       </header>
 
-      <h2 class="label" id="data-heading">Site data to clear</h2>
-      <fieldset id="data-types" class="card data-types" aria-labelledby="data-heading" disabled>
-        <label class="row data-row">
+      <fieldset id="data-types" class="sheet table kinds-table" disabled>
+        <legend class="sr-only">Site data to clear</legend>
+        <div class="thead" aria-hidden="true">
+          <span></span>
+          <span>Kind</span>
+          <span class="num">On this site</span>
+        </div>
+        <label class="trow">
           <input class="check" type="checkbox" name="localStorage" checked />
-          <span class="row-main">
-            <span class="row-title">Local &amp; session storage</span>
-            <span class="row-sub" id="local-count">Reading…</span>
-          </span>
+          <span class="kind-name">Local &amp; session storage</span>
+          <span class="num" id="local-count">reading…</span>
         </label>
-        <label class="row data-row">
-          <input class="check" type="checkbox" name="indexedDB" />
-          <span class="row-main">
-            <span class="row-title">IndexedDB &amp; Cache Storage</span>
-            <span class="row-sub" id="database-count">Reading…</span>
-          </span>
-        </label>
-        <label class="row data-row">
+        <label class="trow">
           <input class="check" type="checkbox" name="cache" checked />
-          <span class="row-main">
-            <span class="row-title">HTTP cache for this origin</span>
-            <span class="row-sub">Forces fresh assets on the next load</span>
-          </span>
+          <span class="kind-name">HTTP cache</span>
+          <span class="num muted">not countable</span>
         </label>
-        <label class="row data-row">
+        <label class="trow">
+          <input class="check" type="checkbox" name="indexedDB" />
+          <span class="kind-name">Databases &amp; cache storage</span>
+          <span class="num" id="database-count">reading…</span>
+        </label>
+        <label class="trow">
           <input class="check" type="checkbox" name="cookies" />
-          <span class="row-main">
-            <span class="row-title">Cookies</span>
-            <span class="row-sub" id="cookie-count">May sign you out across this domain</span>
-          </span>
+          <span class="kind-name">Cookies</span>
+          <span class="num" id="cookie-count">reading…</span>
         </label>
-        <label class="row data-row">
+        <label class="trow">
           <input class="check" type="checkbox" name="serviceWorkers" />
-          <span class="row-main">
-            <span class="row-title">Service workers</span>
-            <span class="row-sub" id="worker-count">Use for stubborn offline apps</span>
-          </span>
+          <span class="kind-name">Service workers</span>
+          <span class="num" id="worker-count">reading…</span>
         </label>
       </fieldset>
 
-      <p class="note">IndexedDB and Cache Storage start unticked: web apps keep unsynced drafts there.</p>
-
-      <p id="warning" class="warning" role="status" hidden>
-        This cannot be undone. Cookies may cover the whole registrable domain.
-      </p>
+      <p class="consequence" id="consequence" aria-live="polite">Reading what this site stores…</p>
+      <p class="hint" id="drafts-hint" hidden>Databases start unticked: web apps keep unsynced drafts there.</p>
+      <p id="warning" class="warning" role="status" hidden>This cannot be undone.</p>
 
       <div class="bar glass">
         <button class="bar-round glass" id="refresh" type="button" aria-label="Inspect site again" title="Inspect site again">
@@ -84,7 +77,7 @@
             <path d="M19.5 4v3.8h-3.8"></path>
           </svg>
         </button>
-        <button class="bar-primary" id="clear" type="button" disabled>Clear selected data</button>
+        <button class="bar-primary" id="clear" type="button" disabled>Clear 0 kinds</button>
         <button class="bar-primary" id="reload" type="button" hidden>Reload page</button>
       </div>
     </main>

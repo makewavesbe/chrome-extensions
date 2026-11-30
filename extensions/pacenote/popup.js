@@ -3,7 +3,6 @@ const hero = $("#hero");
 const heroHost = $("#hero-host");
 const heroScore = $("#hero-score");
 const heroRuns = $("#hero-runs");
-const runBars = $("#run-bars");
 const runTestButton = $("#run-test");
 const statusText = $("#status");
 const currentDetail = $("#current-detail");
@@ -19,7 +18,16 @@ const historyEmpty = $("#history-empty");
 const historyDetail = $("#history-detail");
 const compareSection = $("#compare-section");
 const compareCard = $("#compare");
-const compareDetail = $("#compare-detail");
+const chart = $("#chart");
+const chartCaption = $("#chart-caption");
+const issueToggle = $("#issue-toggle");
+const issuesBox = $("#issues");
+const singleHint = $("#single-hint");
+const historyWarning = $("#history-warning");
+const moreToggle = $("#more-toggle");
+const homeView = $("#home");
+const moreView = $("#more");
+const moreTabs = [...document.querySelectorAll('#more [role="tab"]')];
 const reportButton = $("#report");
 const formTabs = [...document.querySelectorAll(".form-tab")];
 const toast = $("#toast");
@@ -74,7 +82,19 @@ const KEYS = { apiKey: "googleApiKey", job: "psiJob", pending: "psiPending", bac
 let apiKey = "";
 let job = null;
 let tabSite = "";
-const MAX_HERO_BARS = 24;
+let tabUrl = "";
+// A page chosen by ticking runs under History; cleared when the tab changes.
+let pickedPage = "";
+const MAX_CHART_RUNS = 30;
+const METRIC_NAME = {
+  LCP: "Largest paint",
+  TBT: "Blocking time",
+  CLS: "Layout shift",
+  FCP: "First paint",
+  SI: "Speed index",
+  TTFB: "Server response",
+  INP: "Interaction delay"
+};
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 function el(tag, props = {}, ...children) {
@@ -100,44 +120,42 @@ function icon(path) {
 function setStatus(state, label) {
   hero.dataset.state = state;
   statusText.textContent = label;
+  statusText.hidden = !label;
 }
 
 // ---------- Hero ----------
-// The site in view: the page a pending result tested, else the active tab,
-// else the site picked under History.
-function heroSite() {
-  if (current?.testedUrl) return siteOf(current.testedUrl);
-  return tabSite || site || "";
-}
 
 function mobileScore(session) {
-  const score = session?.forms?.mobile?.categories?.performance?.score;
+  return formScore(session, "mobile");
+}
+
+function formScore(session, key) {
+  const score = session?.forms?.[key]?.categories?.performance?.score;
   return Number.isFinite(score) ? score : null;
 }
 
-function renderHero() {
-  const key = heroSite();
-  heroHost.textContent = key || "Current tab";
-  const runs = key ? sessionsForSite(key) : [];
-  const newest = runs[0];
-  const score = mobileScore(newest);
-  heroScore.textContent = score === null ? "—" : String(score);
-  heroRuns.textContent = runs.length
-    ? `${runs.length} run${runs.length === 1 ? "" : "s"} saved for ${key}`
-    : "No runs yet";
+// The page the home view is about: one picked under History, else the
+// page a pending result tested, else the active tab's page.
+function homePage() {
+  if (pickedPage) return pickedPage;
+  if (current?.testedUrl) return pageOf(current.testedUrl);
+  return tabUrl ? pageOf(tabUrl) : "";
+}
 
-  // One bar per saved run, oldest left, height = its mobile performance score.
-  const shown = runs.slice(0, MAX_HERO_BARS).reverse();
-  runBars.replaceChildren(
-    ...shown.map((session, index) => {
-      const value = mobileScore(session);
-      return el("span", {
-        className: "run-bar",
-        dataset: { newest: String(index === shown.length - 1), empty: String(value === null) },
-        style: `height: ${value === null ? 2 : Math.max(2, value * 0.2)}px`
-      });
-    })
-  );
+function homeUrl() {
+  if (pickedPage) return sessions.find((session) => pageOf(session.testedUrl) === pickedPage)?.testedUrl || "";
+  return current?.testedUrl || tabUrl || "";
+}
+
+// Runs of the home page, oldest first.
+function homeRuns() {
+  const page = homePage();
+  return page ? sessionsForPage(homeUrl()).slice().reverse() : [];
+}
+
+function setHero(number, line) {
+  heroScore.textContent = number;
+  heroRuns.textContent = line;
 }
 
 function showToast(text) {
@@ -187,7 +205,9 @@ async function readCurrent() {
   const token = ++readToken;
   const tab = await activeTab();
   if (token !== readToken) return;
-  tabSite = /^https?:\/\//.test(tab?.url || "") && !isAnalysisUrl(tab.url) ? siteOf(tab.url) : "";
+  const pageTab = /^https?:\/\//.test(tab?.url || "") && !isAnalysisUrl(tab.url);
+  tabSite = pageTab ? siteOf(tab.url) : "";
+  tabUrl = pageTab ? tab.url : "";
 
   if (!tab || !isAnalysisUrl(tab.url)) {
     if (/^https?:\/\//.test(tab?.url || "") && !runUrl.value && document.activeElement !== runUrl) runUrl.value = tab.url;
@@ -220,10 +240,9 @@ async function readCurrent() {
 function renderCurrent(result) {
   runTestButton.hidden = Boolean(current);
   saveButton.hidden = !current;
-  renderHero();
+  renderHome();
   if (!current) {
     currentCard.hidden = true;
-    noAnalysis.hidden = false;
     if (result?.reason === "not-ready") {
       currentDetail.textContent = "Results aren’t ready yet — this updates when they are";
       setStatus("busy", "Waiting");
@@ -233,17 +252,18 @@ function renderCurrent(result) {
       setStatus("issue", "Blocked");
     } else {
       currentDetail.textContent = "";
-      setStatus("empty", "Idle");
+      setStatus("empty", "");
     }
     renderJob();
     return;
   }
 
-  noAnalysis.hidden = true;
   currentCard.hidden = false;
   const saved = psiSessionFor(current.analysisId);
-  currentDetail.textContent = saved ? "Already in your history" : current.via === "api" ? "Test finished · save it to your history" : "Ready to save";
-  setStatus(saved ? "ok" : "busy", saved ? "Saved" : "Unsaved");
+  currentDetail.textContent = saved
+    ? "This result is already in your history."
+    : current.via === "api" ? "Test finished. Save it to keep it." : "Ready to save.";
+  setStatus(saved ? "ok" : "busy", saved ? "Saved" : "Unsaved result");
 
   $("#current-url").textContent = current.testedUrl;
   $("#current-time").textContent = `Tested ${runTime({ forms: current.forms })} · Lighthouse ${current.lighthouseVersion}${current.via === "api" ? " · run from Pacenote" : ""}${current.field ? " · with real-visitor data" : ""}`;
@@ -361,21 +381,22 @@ function renderJob() {
   runStatus.dataset.state = running ? "busy" : job?.state || "";
   if (running) {
     runStatus.textContent = `Testing ${PacenoteStore.siteOf(job.url)} on mobile and desktop… usually under a minute. You can close this panel.`;
-    setStatus("busy", "Testing");
+    setStatus("busy", "Testing…");
   } else if (job?.state === "error") {
     runStatus.textContent = job.error;
   }
 }
 
-runForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
+// Run test tests the URL field when it is on screen, else the home page.
+async function runTest() {
+  const typed = noAnalysis.hidden ? "" : runUrl.value.trim();
   let url;
   try {
-    url = new URL(runUrl.value.trim());
+    url = new URL(typed || homeUrl());
     if (!/^https?:$/.test(url.protocol)) throw new Error();
   } catch {
     showToast("Enter a full address, starting with https://");
-    runUrl.focus();
+    if (!noAnalysis.hidden) runUrl.focus();
     return;
   }
   if (!apiKey) {
@@ -389,7 +410,13 @@ runForm.addEventListener("submit", async (event) => {
     job = { ...job, state: "error", error: error.message };
     renderJob();
   });
+}
+
+runForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  runTest();
 });
+runTestButton.addEventListener("click", runTest);
 
 $("#discard").addEventListener("click", async () => {
   await chrome.storage.local.remove(KEYS.pending);
@@ -397,24 +424,63 @@ $("#discard").addEventListener("click", async () => {
   renderCurrent();
 });
 
-// ---------- Settings ----------
+// ---------- Views: home and More ----------
 
-function openSettings(open = true) {
-  settingsSection.hidden = !open;
-  settingsButton.setAttribute("aria-expanded", String(open));
-  if (open) {
-    apiKeyInput.value = apiKey;
-    settingsSection.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    apiKeyInput.focus();
+function showMore(tabId = "tab-history") {
+  homeView.hidden = true;
+  moreView.hidden = false;
+  moreToggle.setAttribute("aria-expanded", "true");
+  moreToggle.setAttribute("aria-label", "Back to the comparison");
+  moreToggle.title = "Back";
+  selectTab(tabId);
+}
+
+function showHome() {
+  moreView.hidden = true;
+  homeView.hidden = false;
+  moreToggle.setAttribute("aria-expanded", "false");
+  moreToggle.setAttribute("aria-label", "More: history, import and settings");
+  moreToggle.title = "History, import & export, settings";
+  renderHome();
+}
+
+function selectTab(tabId, focus = false) {
+  for (const tab of moreTabs) {
+    const on = tab.id === tabId;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    $("#" + tab.getAttribute("aria-controls")).hidden = !on;
+    if (on && focus) tab.focus();
   }
 }
 
-settingsButton.addEventListener("click", () => openSettings(settingsSection.hidden));
+moreToggle.addEventListener("click", () => (moreView.hidden ? showMore() : showHome()));
+$("#back").addEventListener("click", () => {
+  showHome();
+  moreToggle.focus();
+});
+moreTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectTab(tab.id));
+  tab.addEventListener("keydown", (event) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    selectTab(moreTabs[(index + step + moreTabs.length) % moreTabs.length].id, true);
+  });
+});
+
+// ---------- Settings ----------
+
+function openSettings() {
+  apiKeyInput.value = apiKey;
+  showMore("settings");
+  apiKeyInput.focus();
+}
+
 $("#save-key").addEventListener("click", async () => {
   apiKey = apiKeyInput.value.trim();
   await chrome.storage.local.set({ [KEYS.apiKey]: apiKey });
   showToast(apiKey ? "Key saved" : "Key removed");
-  openSettings(false);
 });
 $("#open-console").addEventListener("click", () =>
   chrome.tabs.create({ url: "https://console.cloud.google.com/apis/credentials" })
@@ -436,12 +502,12 @@ function renderBackup(info) {
   if (!info) return;
   backupNote.dataset.state = info.error ? "error" : "";
   if (info.error) {
-    backupNote.textContent = `Automatic backup failed ${formatDate(info.failedAt || info.at)} (${info.error}). Use Export (↓) to keep a copy.` +
+    backupNote.textContent = `Automatic backup failed ${formatDate(info.failedAt || info.at)} (${info.error}). Use Export history to keep a copy.` +
       (info.file && info.at ? ` Last good backup: ${formatDate(info.at)}.` : "");
     return;
   }
-  backupNote.textContent = `Backed up automatically to Downloads/${info.file} · ${formatDate(info.at)}` +
-    (info.screenshotsLeftOut ? " · without page screenshots (too large for an automatic file); Export keeps them." : "");
+  backupNote.textContent = `Backed up automatically to Downloads/${info.file} on ${formatDate(info.at)}.` +
+    (info.screenshotsLeftOut ? " Page screenshots were left out because the file would be too large; Export history keeps them." : "");
 }
 
 // ---------- History ----------
@@ -471,8 +537,8 @@ function renderHistory() {
   historyEmpty.hidden = rows.length > 0;
   historyList.hidden = rows.length === 0;
   historyDetail.textContent = rows.length
-    ? `${rows.length} run${rows.length === 1 ? "" : "s"} · tick two of one page to compare`
-    : "tick two to compare";
+    ? `${rows.length} run${rows.length === 1 ? "" : "s"} of ${site}. Tick two runs of one page to compare them.`
+    : "";
   const multiplePages = new Set(rows.map((session) => pageOf(session.testedUrl))).size > 1;
 
   historyList.replaceChildren(
@@ -524,6 +590,7 @@ function renderHistory() {
 }
 
 // Ticking updates the rows in place, so the focused checkbox keeps focus.
+// Runs of one page become the home view's comparison.
 function toggleSelected(id, on) {
   selected = selected.filter((candidate) => candidate !== id);
   if (on) {
@@ -535,7 +602,27 @@ function toggleSelected(id, on) {
     box.checked = isSelected;
     box.closest("li").dataset.selected = String(isSelected);
   }
-  renderCompare();
+  const pages = [...new Set(chosenRuns().map((session) => pageOf(session.testedUrl)))];
+  if (pages.length === 1) pickedPage = pages[0];
+  renderSelectionState();
+}
+
+function chosenRuns() {
+  return sessions.filter((session) => selected.includes(session.id));
+}
+
+// Different pages never compare: say so under History and offer no PDF.
+function renderSelectionState() {
+  const chosen = chosenRuns();
+  const pages = [...new Set(chosen.map((session) => pageOf(session.testedUrl)))];
+  const mixed = pages.length > 1;
+  historyWarning.hidden = !mixed;
+  if (mixed) {
+    const [before, after] = orderPair(chosen[0], chosen[1]);
+    historyWarning.textContent = `These runs tested different pages (${pathOf(before.testedUrl)} and ${pathOf(after.testedUrl)}), so they cannot be compared. Tick two runs of the same page.`;
+  }
+  reportButton.hidden = chosen.length === 0 || mixed;
+  reportButton.title = chosen.length === 2 ? "PDF comparison of the two chosen runs" : "PDF report of this run";
 }
 
 function confirmDelete(button, session) {
@@ -582,122 +669,249 @@ function deltaTable(title, rows) {
   return el("div", {}, el("h3", {}, title), el("div", { className: "delta-table" }, rows));
 }
 
-function renderCompare() {
-  const chosen = sessions.filter((session) => selected.includes(session.id));
-  reportButton.disabled = chosen.length === 0;
-  reportButton.textContent = chosen.length === 2 ? "Create PDF comparison" : "Create PDF report";
+// ---------- Home view ----------
 
-  if (chosen.length !== 2) {
-    compareSection.hidden = true;
-    return;
-  }
-  const [before, after] = orderPair(chosen[0], chosen[1]);
-  if (pageOf(before.testedUrl) !== pageOf(after.testedUrl)) {
-    // "/" and "/pricing" are different pages; a diff between them means nothing.
-    reportButton.disabled = true;
-    compareSection.hidden = false;
-    compareDetail.textContent = "different pages";
-    formTabs.forEach((tab) => {
-      tab.hidden = true;
-    });
-    compareCard.replaceChildren(
-      el("p", { className: "empty warn-note" },
-        el("strong", {}, "These runs tested different pages"),
-        el("span", {}, `${pathOf(before.testedUrl)} and ${pathOf(after.testedUrl)} cannot be compared. Tick two runs of the same page.`))
-    );
-    return;
-  }
-  const forms = formsOf(before, after);
-  if (!forms.length) {
-    compareSection.hidden = true;
-    return;
-  }
-  if (!forms.includes(form)) form = forms[0];
-  compareSection.hidden = false;
-  compareDetail.textContent = `${before.label || "Earlier run"} → ${after.label || "Later run"}`;
+function renderHome() {
+  const runs = homeRuns();
+  const page = homePage();
+  heroHost.textContent = page ? siteOf(homeUrl()) : tabSite || "Current tab";
+  noAnalysis.hidden = Boolean(runs.length || current);
+  compareSection.hidden = runs.length === 0;
 
+  // Keep the selection on this page; default to its first and newest run.
+  if (!moreView.hidden) {
+    // Ticks under History are left alone while that view is open.
+  } else {
+    selected = selected.filter((id) => runs.some((session) => session.id === id));
+    if (runs.length >= 2 && selected.length < 2) {
+      selected = [runs[0].id, runs[runs.length - 1].id];
+    } else if (runs.length === 1) {
+      selected = [runs[0].id];
+    }
+  }
+  renderSelectionState();
+
+  if (!runs.length) {
+    const score = current ? formScore(current, "mobile") : null;
+    setHero(score === null ? "—" : String(score), current ? "Not saved yet" : "No runs yet");
+    return;
+  }
+
+  chart.hidden = runs.length < 2;
+  renderChart(runs);
+  const chosen = runs.filter((session) => selected.includes(session.id));
+  if (chosen.length === 2) renderPair(...orderPair(chosen[0], chosen[1]), runs);
+  else renderSingle(chosen[0] || runs[runs.length - 1], runs);
+}
+
+function setForms(available) {
+  if (!available.includes(form)) form = available[0] || "mobile";
   formTabs.forEach((tab) => {
-    tab.hidden = !forms.includes(tab.dataset.form);
+    tab.hidden = !available.includes(tab.dataset.form);
     tab.setAttribute("aria-pressed", String(tab.dataset.form === form));
   });
+}
 
-  const was = combinedForm(before, form);
-  const now = combinedForm(after, form);
-  const diff = diffForm(was, now);
+function tableHead(...labels) {
+  return el("div", { className: "thead", role: "row" },
+    labels.map((label, index) => el("span", { role: "columnheader", className: index ? "num" : "" }, label)));
+}
+
+function renderSingle(run, runs) {
+  const score = formScore(run, "mobile");
+  setHero(score === null ? "—" : String(score), `${run.label || "Untitled run"} · ${formatDate(PacenoteCompare.sessionTime(run))}`);
+  chartCaption.textContent = `1 run of ${pathOf(run.testedUrl)}.`;
+  setForms(PacenoteCompare.formKeys(run));
+  const now = combinedForm(run, form);
+  const rows = now ? metricRows(now) : [];
+  compareCard.style.setProperty("--cols", "minmax(0, 1fr) auto");
+  compareCard.replaceChildren(
+    tableHead("Metric", "Value"),
+    ...rows.map((metric) => el("div", { className: "trow", role: "row" },
+      el("span", { role: "cell", title: metric.title }, metric.name),
+      el("span", { role: "cell", className: "num" }, metric.display)))
+  );
+  issueToggle.hidden = true;
+  issuesBox.hidden = true;
+  singleHint.hidden = false;
+}
+
+// The lab metrics of one run: PSI's, or a tool's when the run has no PSI.
+function metricRows(formData) {
+  const fromPsi = Object.entries(formData.metrics || {});
+  const source = fromPsi.length ? fromPsi : Object.entries(Object.values(formData.extras || {})[0]?.metrics || {});
+  return source.map(([key, metric]) => ({ key, name: METRIC_NAME[key] || key, title: metric.title, display: metric.display || "–" }));
+}
+
+function renderPair(before, after, runs) {
+  singleHint.hidden = true;
+  chartCaption.textContent = `${runs.length} runs of ${pathOf(after.testedUrl)}. Choose two points to compare.`;
+  const forms = formsOf(before, after);
+  setForms(forms);
+  const was = formScore(before, form);
+  const now = formScore(after, form);
+  setHero(
+    `${was ?? "–"} → ${now ?? "–"}`,
+    `${FORM_LABEL[form].toLowerCase()} · ${before.label || "Earlier run"} to ${after.label || "Later run"}`
+  );
+  if (!forms.length) {
+    compareCard.replaceChildren(el("p", { className: "hint pad-y" }, "These two runs share no tool on the same device, so there is nothing to compare."));
+    issueToggle.hidden = true;
+    issuesBox.hidden = true;
+    return;
+  }
+
+  const wasForm = combinedForm(before, form);
+  const nowForm = combinedForm(after, form);
+  const diff = diffForm(wasForm, nowForm);
+  let rows = diff.metrics.map((metric) => ({ ...metric, name: METRIC_NAME[metric.acronym] || metric.acronym, change: metricDelta(metric) }));
+  if (!rows.length) {
+    const tool = Object.keys(nowForm.extras).find((id) => wasForm.extras[id]);
+    if (tool) {
+      rows = diffExtra(wasForm.extras[tool], nowForm.extras[tool]).map((metric) => ({ ...metric, name: METRIC_NAME[metric.key] || metric.key, change: valueDelta(metric) }));
+    }
+  }
+  compareCard.style.setProperty("--cols", "minmax(0, 1fr) 58px 58px 62px");
+  compareCard.replaceChildren(
+    tableHead("Metric", "Before", "After", "Change"),
+    ...rows.map((metric) => el("div", { className: "trow", role: "row" },
+      el("span", { role: "cell", title: metric.title }, metric.name),
+      el("span", { role: "cell", className: "num muted" }, metric.before.display || "–"),
+      el("span", { role: "cell", className: "num" }, metric.after.display || "–"),
+      el("span", { role: "cell", className: "num change", dataset: { trend: metric.trend } }, metric.change)))
+  );
+
+  const parts = [`Fixed ${diff.fixed.length}`, `New ${diff.regressed.length}`, `Still open ${diff.remaining.length}`];
+  if (diff.noLongerReported.length) parts.push(`No longer reported ${diff.noLongerReported.length}`);
+  issueToggle.hidden = false;
+  issueToggle.replaceChildren(el("span", {}, parts.join(" · ")), el("span", { className: "chev", "aria-hidden": "true" }, "›"));
+  issuesBox.replaceChildren(...issueDetails(before, after, wasForm, nowForm, diff));
+  issuesBox.hidden = issueToggle.getAttribute("aria-expanded") !== "true";
+}
+
+// Everything the old comparison card listed, folded under the summary line.
+function issueDetails(before, after, was, now, diff) {
   const titles = Object.fromEntries(diff.categories.map((category) => [category.key, category.title]));
   const withCategory = (audit) => ({ ...audit, categoryTitle: titles[audit.category] || CATEGORY_TITLE[audit.category] || audit.category });
-  const extraTables = Object.keys(now.extras)
-    .filter((tool) => was.extras[tool])
-    .map((tool) => deltaTable(
-      `${PacenoteSources.get(tool).timingsTitle || "Timings"} (${PacenoteSources.get(tool).short})`,
-      diffExtra(was.extras[tool], now.extras[tool]).map((metric) =>
-        el(
-          "div",
-          { className: "delta-row" },
-          el("span", { title: metric.title }, metric.key),
-          el("span", { className: "was" }, metric.before.display),
-          el("span", { className: "now", dataset: { rating: rating(metric.after.score) }, style: "color: var(--rating)" }, metric.after.display),
-          deltaChip(valueDelta(metric), metric.trend)
-        )
-      )
-    ));
-
-  compareCard.replaceChildren(...[
-    deltaTable(
-      "Scores",
-      diff.categories.map((category) =>
-        el(
-          "div",
-          { className: "delta-row" },
-          el("span", {}, category.title),
-          el("span", { className: "was" }, String(category.before ?? "–")),
-          el("span", { className: "now", dataset: { rating: rating(category.after) }, style: "color: var(--rating)" }, String(category.after ?? "–")),
-          deltaChip(signed(category.delta), category.delta > 0 ? "better" : category.delta < 0 ? "worse" : "same")
-        )
-      )
-    ),
-    deltaTable(
-      "Lab metrics (PSI)",
-      diff.metrics.map((metric) =>
-        el(
-          "div",
-          { className: "delta-row" },
-          el("span", { title: metric.title }, metric.acronym),
-          el("span", { className: "was" }, metric.before.display),
-          el("span", { className: "now", dataset: { rating: rating(metric.after.score) }, style: "color: var(--rating)" }, metric.after.display),
-          deltaChip(metricDelta(metric), metric.trend)
-        )
-      )
-    ),
-    before.field?.[form] && after.field?.[form]
-      ? deltaTable(
-        "Real visitors (Chrome UX Report)",
-        diffExtra(before.field[form], after.field[form]).map((metric) =>
-          el(
-            "div",
-            { className: "delta-row" },
-            el("span", { title: metric.title }, metric.key),
-            el("span", { className: "was" }, metric.before.display),
-            el("span", { className: "now", dataset: { rating: rating(metric.after.score) }, style: "color: var(--rating)" }, metric.after.display),
-            deltaChip(valueDelta(metric), metric.trend)
-          )
-        )
-      )
-      : null,
-    extraTables,
-    issueGroup("Fixed", "good", diff.fixed.map(withCategory), (audit) => (audit.display ? `was ${audit.display}` : ""), true),
+  const valueRows = (list, delta) => list.map((metric) =>
+    el("div", { className: "delta-row" },
+      el("span", { title: metric.title }, metric.key),
+      el("span", { className: "was" }, metric.before.display),
+      el("span", { className: "now" }, metric.after.display),
+      deltaChip(delta(metric), metric.trend)));
+  return [
+    issueGroup("Fixed", "good", diff.fixed.map(withCategory), (audit) => (audit.display ? `was ${audit.display}` : "")),
+    issueGroup("New issues", "poor", diff.regressed.map(withCategory), (audit) => audit.display || ""),
+    issueGroup("Still open", "average", diff.remaining.map(withCategory), (audit) => audit.display || ""),
     diff.noLongerReported.length
       ? issueGroup("No longer reported", "none", diff.noLongerReported.map(withCategory), (audit) => `not counted as fixed · ${audit.reason}`)
       : null,
-    issueGroup("New issues", "poor", diff.regressed.map(withCategory), (audit) => audit.display || ""),
-    issueGroup("Still open", "average", diff.remaining.map(withCategory), (audit) => audit.display || "")
-  ].flat().filter(Boolean));
+    deltaTable("Scores", diff.categories.map((category) =>
+      el("div", { className: "delta-row" },
+        el("span", {}, category.title),
+        el("span", { className: "was" }, String(category.before ?? "–")),
+        el("span", { className: "now" }, String(category.after ?? "–")),
+        deltaChip(signed(category.delta), category.delta > 0 ? "better" : category.delta < 0 ? "worse" : "same")))),
+    before.field?.[form] && after.field?.[form]
+      ? deltaTable("Real visitors (Chrome UX Report)", valueRows(diffExtra(before.field[form], after.field[form]), valueDelta))
+      : null,
+    Object.keys(now.extras).filter((tool) => was.extras[tool]).map((tool) =>
+      deltaTable(`${PacenoteSources.get(tool).timingsTitle || "Timings"} (${PacenoteSources.get(tool).short})`,
+        valueRows(diffExtra(was.extras[tool], now.extras[tool]), valueDelta)))
+  ].flat().filter(Boolean);
+}
+
+issueToggle.addEventListener("click", () => {
+  const open = issueToggle.getAttribute("aria-expanded") !== "true";
+  issueToggle.setAttribute("aria-expanded", String(open));
+  issuesBox.hidden = !open;
+});
+
+// ---------- Trend chart: the run selector ----------
+// One point per run of this page (performance score of the chosen device,
+// 0–100). Points are buttons; the two compared are filled. Clicking a point
+// replaces the older of the two; arrow keys move between points.
+
+function chartPoints(runs) {
+  return runs.slice(-MAX_CHART_RUNS);
+}
+
+function renderChart(runs) {
+  const shown = chartPoints(runs);
+  const key = `${form}|${shown.map((run) => `${run.id}:${formScore(run, form)}`).join(",")}`;
+  if (chart.dataset.key !== key) {
+    chart.dataset.key = key;
+    const x = (index) => (shown.length === 1 ? 50 : 4 + (index / (shown.length - 1)) * 92);
+    const y = (score) => (score === null ? 96 : 92 - score * 0.84);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const scored = shown.map((run, index) => [x(index), y(formScore(run, form)), formScore(run, form)]).filter(([, , score]) => score !== null);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    line.setAttribute("points", scored.map(([px, py]) => `${px},${py}`).join(" "));
+    line.setAttribute("vector-effect", "non-scaling-stroke");
+    svg.append(line);
+    const points = shown.map((run, index) => {
+      const score = formScore(run, form);
+      const button = el("button", {
+        type: "button",
+        className: "point",
+        style: `left: ${x(index)}%; top: ${y(score)}%`,
+        "aria-label": `${run.label || "Untitled run"}, ${formatDate(PacenoteCompare.sessionTime(run))}, ${FORM_LABEL[form].toLowerCase()} performance ${score ?? "not measured"}`,
+        title: `${run.label || "Untitled run"} · ${formatDate(PacenoteCompare.sessionTime(run))} · ${score ?? "no score"}`
+      });
+      button.dataset.id = run.id;
+      if (score === null) button.dataset.empty = "true";
+      button.addEventListener("click", () => pickPoint(run.id));
+      button.addEventListener("keydown", (event) => movePoint(event, index));
+      return button;
+    });
+    chart.replaceChildren(svg, ...points);
+  }
+  markPoints();
+}
+
+function markPoints() {
+  const buttons = [...chart.querySelectorAll(".point")];
+  const newest = selected[selected.length - 1];
+  buttons.forEach((button) => {
+    const on = selected.includes(button.dataset.id);
+    button.setAttribute("aria-pressed", String(on));
+    button.tabIndex = button.dataset.id === newest ? 0 : -1;
+  });
+  if (!buttons.some((button) => button.tabIndex === 0) && buttons.length) buttons[buttons.length - 1].tabIndex = 0;
+}
+
+function pickPoint(id) {
+  if (selected.includes(id)) return;
+  const runs = homeRuns();
+  const chosen = runs.filter((run) => selected.includes(run.id));
+  if (chosen.length < 2) {
+    selected = [...selected, id];
+  } else {
+    const [older] = orderPair(chosen[0], chosen[1]);
+    selected = [...selected.filter((other) => other !== older.id), id];
+  }
+  renderHome();
+}
+
+function movePoint(event, index) {
+  const buttons = [...chart.querySelectorAll(".point")];
+  const target = { ArrowRight: index + 1, ArrowUp: index + 1, ArrowLeft: index - 1, ArrowDown: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
+  if (target === undefined) return;
+  event.preventDefault();
+  const next = buttons[Math.max(0, Math.min(buttons.length - 1, target))];
+  buttons.forEach((button) => {
+    button.tabIndex = button === next ? 0 : -1;
+  });
+  next.focus();
 }
 
 formTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
     form = tab.dataset.form;
-    renderCompare();
+    renderHome();
   });
 });
 
@@ -1074,10 +1288,9 @@ $("#import-file").addEventListener("change", async (event) => {
 function renderAll() {
   renderSites();
   renderHistory();
-  renderCompare();
   renderPending(false);
   if (current) renderCurrent({ ok: true });
-  else renderHero();
+  else renderHome();
 }
 
 saveButton.addEventListener("click", saveCurrent);
@@ -1086,10 +1299,13 @@ siteSelect.addEventListener("change", () => {
   site = siteSelect.value;
   selected = [];
   renderHistory();
-  renderCompare();
+  renderSelectionState();
 });
 
-chrome.tabs.onActivated.addListener(() => scheduleRefresh());
+chrome.tabs.onActivated.addListener(() => {
+  pickedPage = "";
+  scheduleRefresh();
+});
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!tab.active) return;
   if (changeInfo.url || changeInfo.status === "complete") scheduleRefresh(600);

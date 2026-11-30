@@ -5,6 +5,11 @@ const pageHost = document.getElementById("page-host");
 const hexInput = document.getElementById("hex");
 const whiteRatio = document.getElementById("white-ratio");
 const blackRatio = document.getElementById("black-ratio");
+const whiteUse = document.getElementById("white-use");
+const blackUse = document.getElementById("black-use");
+const sampleWhite = document.getElementById("sample-white");
+const sampleBlack = document.getElementById("sample-black");
+const historyWord = document.getElementById("history-word");
 const matches = document.getElementById("matches");
 const historyRoot = document.getElementById("history");
 const toast = document.getElementById("toast");
@@ -76,13 +81,8 @@ function showToast(message) {
 function renderHistory() {
   historyRoot.replaceChildren();
   document.getElementById("clear-history").disabled = !history.length;
-  if (!history.length) {
-    const empty = document.createElement("span");
-    empty.className = "history-empty";
-    empty.textContent = "Picked colours will appear here.";
-    historyRoot.appendChild(empty);
-    return;
-  }
+  historyWord.textContent = history.length ? "recent" : "Picked colours will appear here.";
+  if (!history.length) return;
   history.forEach((hex) => {
     const button = document.createElement("button");
     button.className = "history-swatch";
@@ -104,50 +104,49 @@ function markCurrentSwatch() {
   });
 }
 
-function emptyMatch(title, note) {
-  const item = document.createElement("li");
-  item.className = "empty";
-  const strong = document.createElement("strong");
-  strong.textContent = title;
-  const span = document.createElement("span");
-  span.textContent = note;
-  item.append(strong, span);
-  return item;
+function hintLine(text) {
+  const line = document.createElement("p");
+  line.className = "hint";
+  line.textContent = text;
+  return line;
 }
 
-function renderMatches(variables, note) {
+function renderMatches(variables, problem) {
   matches.replaceChildren();
+  if (problem) {
+    matches.appendChild(hintLine(problem));
+    return;
+  }
   if (!variables.length) {
-    matches.appendChild(
-      emptyMatch(
-        "No root-level CSS variable has this colour",
-        note || "Swatchbird compares the custom properties on the page's root element."
-      )
-    );
+    matches.appendChild(hintLine("No root-level variable on this page has this colour."));
     return;
   }
   variables.forEach(({ name, value }) => {
-    const row = document.createElement("li");
-    row.className = "row match";
-    const chip = document.createElement("span");
-    chip.className = "chip";
-    chip.style.backgroundColor = current;
-    chip.setAttribute("aria-hidden", "true");
-    const main = document.createElement("span");
-    main.className = "row-main";
+    const row = document.createElement("div");
+    row.className = "trow";
     const code = document.createElement("code");
-    code.className = "row-title";
+    code.className = "mono";
     code.textContent = name;
-    main.append(code);
-    const raw = document.createElement("span");
-    raw.className = "row-end";
-    raw.textContent = value;
-    raw.title = value;
-    row.append(chip, main, raw);
+    code.title = `${name}: ${value}`;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "mini";
+    copy.textContent = "Copy";
+    copy.setAttribute("aria-label", `Copy var(${name})`);
+    copy.addEventListener("click", () => copyText(`var(${name})`));
+    row.append(code, copy);
     matches.appendChild(row);
   });
 }
 
+async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    showToast(`${value} copied`);
+  } catch {
+    showToast("Chrome blocked the copy · click the panel and try again");
+  }
+}
 // The tab can change while the side panel stays open, so the tab is read
 // again before every lookup instead of once at open.
 async function refreshActiveTab() {
@@ -215,7 +214,7 @@ async function findVariables(hex) {
     });
     result = injection?.result || [];
   } catch {
-    note = "Chrome does not let Swatchbird read this tab. Click the toolbar icon on the page first.";
+    note = "Swatchbird cannot read this page. Chrome blocks its own pages, and other tabs need a click on the toolbar icon first.";
   }
   // Ignore an answer that arrives after a newer pick.
   if (run !== matchRun || hex !== current) return;
@@ -229,11 +228,22 @@ function paintHero() {
   hero.style.setProperty("--on-ac", onBlack >= onWhite ? "#000" : "#fff");
   whiteRatio.textContent = onWhite.toFixed(2);
   blackRatio.textContent = onBlack.toFixed(2);
-  const best = Math.max(onWhite, onBlack);
-  setStatus(
-    best >= 4.5 ? "ok" : "issue",
-    best >= 7 ? "AAA option" : best >= 4.5 ? "AA option" : "Low contrast"
-  );
+  goodFor(whiteUse, onWhite);
+  goodFor(blackUse, onBlack);
+  sampleWhite.style.color = current;
+  sampleBlack.style.color = current;
+  setStatus("ok", "");
+}
+
+// WCAG 2: 4.5 for body text, 3 for large text, 7 for AAA.
+function goodFor(cell, ratio) {
+  cell.replaceChildren(ratio >= 4.5 ? "All text" : ratio >= 3 ? "Large text only" : "Not for text");
+  if (ratio >= 7) {
+    const aaa = document.createElement("span");
+    aaa.className = "aaa";
+    aaa.textContent = "AAA";
+    cell.append(aaa);
+  }
 }
 
 async function selectColor(value, save = true) {
@@ -281,14 +291,7 @@ document.getElementById("pick").addEventListener("click", async () => {
   }
 });
 
-document.getElementById("copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(current);
-    showToast(`${current} copied`);
-  } catch {
-    showToast("Chrome blocked the copy · click the panel and try again");
-  }
-});
+document.getElementById("copy").addEventListener("click", () => copyText(current));
 
 hexInput.addEventListener("change", () => selectColor(hexInput.value));
 hexInput.addEventListener("keydown", (event) => {

@@ -3,7 +3,8 @@
   --ac-ink: #0c7a85;
 }
 
-/* One pill per entity, named by its @type; solid when it has errors. */
+/* One pill per entity, named by its @type; solid when it has errors.
+   A pill selects that item's tab below. */
 .type-pills {
   display: flex;
   align-items: center;
@@ -24,14 +25,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 2px 9px;
+  border: 0;
   border-radius: 999px;
   background: var(--hero-soft);
+  color: var(--on-ac);
   font: 600 11.5px/1.45 var(--mono);
+  cursor: pointer;
 }
 
 .type-pill[data-state="error"] {
   background: var(--hero-solid);
   color: var(--ac-ink);
+}
+
+.type-pill:focus-visible {
+  outline-color: var(--on-ac);
 }
 
 .type-more {
@@ -40,178 +48,204 @@
   opacity: 0.88;
 }
 
-/* Label on the left, disclosure controls on the right. */
-.list-head {
+/* ---------- The sheet: tabs, then the item as a tree ---------- */
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: var(--i);
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.entity-tabs {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  border-bottom: 0;
+  scrollbar-width: none;
+  /* Tabs that run past the edge fade out, so the row reads as scrollable. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+
+.entity-tabs button {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
+  gap: 5px;
+  white-space: nowrap;
 }
 
-.list-head .label {
-  padding-top: 0;
-}
-
-.disclosure-actions {
-  display: flex;
-  gap: 4px;
-}
-
-.disclosure-actions button {
-  padding: 4px 11px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--control);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.disclosure-actions button:hover:not(:disabled) {
-  background: var(--control-hover);
-}
-
-.disclosure-actions button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.results:focus {
-  outline: none;
-}
-
-/* ---------- Entity rows ---------- */
-
-.entity + .entity,
-.parse-err + .entity,
-.parse-err + .parse-err {
-  border-top: 0.5px solid var(--hairline);
-}
-
-.entity > summary {
-  align-items: center;
-  list-style: none;
-  cursor: pointer;
-}
-
-.entity > summary::-webkit-details-marker {
-  display: none;
-}
-
-.entity > summary:hover {
-  background: var(--control);
-}
-
-.entity > summary:focus-visible {
+.entity-tabs button:focus-visible {
   outline-offset: -2px;
 }
 
-.caret {
+.tab-count {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.format {
   flex: none;
-  width: 12px;
-  height: 12px;
-  margin-right: -2px;
-  background: var(--muted);
-  clip-path: polygon(30% 15%, 75% 50%, 30% 85%);
-  transition: transform 160ms var(--ease-out);
-}
-
-.entity[open] > summary .caret {
-  transform: rotate(90deg);
-}
-
-.entity .row-title,
-.entity .row-sub,
-.parse-err .row-title,
-.parse-err .row-sub {
-  display: block;
-}
-
-.parse-err .row-title {
-  color: var(--danger);
-}
-
-.verdict {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   font-size: 12px;
+  color: var(--muted);
 }
 
-.verdict .dot {
-  margin-top: 0;
+#results {
+  padding: 10px 0 12px;
 }
 
-/* The opened entity: text keeps the row's text edge (caret + gap). */
-.entity-body {
-  padding: 0 var(--i) 12px calc(var(--i) + 20px);
+#results:focus {
+  outline: none;
+}
+
+.sheet-note {
+  padding: 4px var(--i);
   font-size: 12.5px;
 }
 
-.note {
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.issues {
-  display: grid;
-  gap: 4px;
-}
-
-.issue {
-  display: flex;
-  gap: 7px;
-  overflow-wrap: anywhere;
-}
-
-.issue .ico {
-  flex: none;
-  width: 10px;
-  font-weight: 700;
-}
-
-.issue.err .ico {
+.parse-error {
   color: var(--danger);
 }
 
-.issue.suggest {
-  color: var(--muted);
+.hint {
+  margin-top: 8px;
 }
 
-.issue code {
-  font: 600 11.5px var(--mono);
-  color: var(--text);
+.tree,
+.tree [role="group"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.clean {
-  color: var(--ok);
-  font-size: 12px;
+.tree {
+  padding: 0 var(--i);
+  font-size: 12.5px;
 }
 
-.sug-label {
-  margin: 10px 0 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+/* Children step in under a hairline guide, like the page's own nesting. */
+.tree [role="group"] {
+  margin-left: 5px;
+  padding-left: 12px;
+  border-left: 0.5px solid var(--hairline);
 }
 
-.raw {
-  margin-top: 10px;
+.node[aria-expanded="false"] > [role="group"] {
+  display: none;
 }
 
-.raw > summary {
-  width: fit-content;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
+.node:focus {
+  outline: none;
+}
+
+.node:focus-visible > .node-line {
+  outline: 2px solid var(--ac-text);
+  outline-offset: 0;
+}
+
+.node-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 6px;
+}
+
+.node[aria-expanded] > .node-line {
   cursor: pointer;
 }
 
+.node[aria-expanded] > .node-line:hover {
+  background: var(--control);
+}
+
+.twisty {
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  margin-right: -2px;
+  background: var(--muted);
+  clip-path: polygon(20% 10%, 85% 50%, 20% 90%);
+  transition: transform 140ms var(--ease-out);
+}
+
+.node[aria-expanded="true"] > .node-line > .twisty {
+  transform: rotate(90deg);
+}
+
+.key {
+  flex: none;
+  font: 500 12px/1.5 var(--mono);
+}
+
+.root-key {
+  font: 600 12.5px/1.5 system-ui, sans-serif;
+}
+
+.val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px/1.5 var(--mono);
+}
+
+.val.str {
+  color: var(--text);
+}
+
+.val.url,
+.val.lit {
+  color: var(--muted);
+}
+
+.branch-label {
+  color: var(--muted);
+}
+
+.node-line .flag {
+  flex: none;
+}
+
+/* A missing property is an empty slot where it belongs. */
+.slot-box {
+  padding: 0 6px;
+  border: 1px dashed currentColor;
+  border-radius: 5px;
+  font: 12px/1.5 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.slot-required .slot-box {
+  border-width: 1.5px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.slot-recommended .slot-box {
+  border-color: var(--hairline);
+  color: var(--muted);
+}
+
+.fold-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.raw-row {
+  margin-top: 10px;
+  padding: 0 var(--i);
+}
+
 .json {
-  margin: 6px 0 0;
+  margin: 6px var(--i) 0;
   max-height: 260px;
   overflow: auto;
   padding: 10px 12px;

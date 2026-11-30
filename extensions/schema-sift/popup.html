@@ -22,23 +22,18 @@
             <span id="summary" role="status" aria-live="polite">Scanning</span>
           </span>
         </div>
-        <div class="hero-graphic type-pills" id="type-pills" aria-hidden="true"></div>
+        <div class="hero-graphic type-pills" id="type-pills" role="group" aria-label="Items on this page"></div>
       </header>
 
-      <div class="list-head">
-        <h2 class="label" id="entities-heading">Structured data</h2>
-        <div class="disclosure-actions" role="group" aria-label="Entity controls">
-          <button id="collapse-all" type="button" disabled>Collapse</button>
-          <button id="expand-all" type="button" disabled>Expand all</button>
+      <section class="sheet" id="sheet" aria-label="Structured data">
+        <div class="sheet-head" id="sheet-head" hidden>
+          <div class="tabs entity-tabs" id="entity-tabs" role="tablist" aria-label="Structured-data items"></div>
+          <span class="format" id="format"></span>
         </div>
-      </div>
-
-      <div id="results" class="card results" tabindex="-1" role="region" aria-labelledby="entities-heading">
-        <div class="empty">
-          <strong>Reading this page</strong>
-          <span>Looking for JSON-LD and Microdata…</span>
+        <div id="results" role="tabpanel" tabindex="-1">
+          <p class="sheet-note">Reading the structured data on this page…</p>
         </div>
-      </div>
+      </section>
 
       <div class="bar glass">
         <button class="bar-round glass" id="copy-all" type="button" aria-label="Copy all structured data as JSON" title="Copy JSON" disabled>

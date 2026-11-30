@@ -6,6 +6,7 @@ const hopCount = document.getElementById("hop-count");
 const totalTime = document.getElementById("total-time");
 const hopWord = document.getElementById("hop-word");
 const hopPath = document.getElementById("hop-path");
+const advice = document.getElementById("advice");
 const copyButton = document.getElementById("copy");
 const toast = document.getElementById("toast");
 
@@ -108,8 +109,80 @@ function codeState(code, error) {
   return "";
 }
 
+const MAX_URL_TAIL = 140;
+
+// Splits an address into scheme, host and the rest, and says which of them
+// differ from the previous stop, so the route can mark what a redirect changed.
+function urlParts(url, previousUrl) {
+  let current;
+  try {
+    current = new URL(url);
+  } catch {
+    return [{ text: url, changed: false, kind: "raw" }];
+  }
+  let previous = null;
+  try {
+    previous = previousUrl ? new URL(previousUrl) : null;
+  } catch {
+    previous = null;
+  }
+  let tail = `${current.pathname}${current.search}${current.hash}`;
+  let previousTail = previous
+    ? `${previous.pathname}${previous.search}${previous.hash}`
+    : tail;
+  let shared = 0;
+  while (
+    shared < tail.length &&
+    shared < previousTail.length &&
+    tail[shared] === previousTail[shared]
+  ) {
+    shared += 1;
+  }
+  const clip = (text) =>
+    text.length > MAX_URL_TAIL ? `${text.slice(0, MAX_URL_TAIL)}…` : text;
+  const scheme = current.protocol.replace(":", "");
+  return [
+    {
+      text: scheme,
+      changed: Boolean(previous) && previous.protocol !== current.protocol,
+      kind: "scheme"
+    },
+    { text: "://", changed: false, kind: "separator" },
+    {
+      text: current.host,
+      changed: Boolean(previous) && previous.host !== current.host,
+      kind: "host"
+    },
+    { text: clip(tail.slice(0, shared)), changed: false, kind: "path" },
+    {
+      text: clip(tail.slice(shared)),
+      changed: Boolean(previous) && tail !== previousTail && shared < tail.length,
+      kind: "path",
+      shortened: Boolean(previous) && tail !== previousTail && shared >= tail.length
+    }
+  ];
+}
+
+// Says only what the addresses themselves show; the extension cannot know why
+// a server redirects.
+function stopReason(parts, { first, last, error, internal }) {
+  if (error) return `Stopped here: ${error}`;
+  const changed = new Set(parts.filter((part) => part.changed).map((part) => part.kind));
+  const shortened = parts.some((part) => part.shortened);
+  let what = "";
+  if (first) what = "Where the navigation started";
+  else if (changed.has("host")) what = "Sent to another host";
+  else if (changed.has("scheme") && changed.has("path")) what = "Scheme and path changed";
+  else if (changed.has("scheme")) what = "Scheme changed";
+  else if (changed.has("path") || shortened) what = "Path changed";
+  else what = "Same address requested again";
+  if (internal) what += ". Chrome switched this one to HTTPS itself, the server was not asked";
+  return last ? `${what}. Final page` : what;
+}
+
 function render() {
   pathList.replaceChildren();
+  advice.hidden = true;
   if (!trace || !trace.hops.length) {
     setHopCount(0);
     setTotal(NaN);
@@ -126,40 +199,73 @@ function render() {
   }
 
   trace.hops.forEach((hop, index) => {
-    const item = document.createElement("li");
-    item.className = "hop row";
+    const isLast = index === trace.hops.length - 1;
+    const isFinalError = isLast && trace.error;
+    const previous = index > 0 ? trace.hops[index - 1] : null;
+    const internal = /internal redirect/i.test(hop.statusLine || "");
 
+    const item = document.createElement("li");
+    item.className = "stop";
+    if (isLast) item.classList.add("is-final");
+
+    const rail = document.createElement("span");
+    rail.className = "stop-rail";
     const code = document.createElement("span");
-    const isFinalError = index === trace.hops.length - 1 && trace.error;
-    code.className = "chip";
+    code.className = "stop-code";
     code.dataset.state = codeState(hop.statusCode, isFinalError);
     code.textContent = isFinalError ? "!" : hop.statusCode || "…";
+    rail.append(code);
 
-    const copy = document.createElement("span");
-    copy.className = "row-main";
-    const hostname = document.createElement("span");
-    hostname.className = "row-title";
-    hostname.textContent = host(hop.url);
+    const body = document.createElement("span");
+    body.className = "stop-body";
     const url = document.createElement("span");
-    url.className = "row-sub";
-    url.textContent = compactUrl(hop.url);
-    copy.append(hostname, url);
-    if (/internal redirect/i.test(hop.statusLine || "")) {
-      const note = document.createElement("span");
-      note.className = "row-sub hop-note";
-      note.textContent = "Chrome's own HTTPS upgrade, not sent by the server";
-      copy.append(note);
+    url.className = "stop-url";
+    const parts = urlParts(hop.url, previous && previous.url);
+    for (const part of parts) {
+      if (!part.text) continue;
+      if (part.changed) {
+        const mark = document.createElement("mark");
+        mark.textContent = part.text;
+        url.append(mark);
+      } else {
+        url.append(part.text);
+      }
     }
+    url.title = hop.url;
 
+    const why = document.createElement("span");
+    why.className = "stop-why";
+    const reason = document.createElement("span");
+    reason.textContent = stopReason(parts, {
+      first: !previous,
+      last: isLast,
+      error: isFinalError ? trace.error : "",
+      internal
+    });
     const timing = document.createElement("span");
-    timing.className = "row-end";
+    timing.className = "stop-time";
     timing.textContent = formatTime(
       hop.endedAt && hop.startedAt ? hop.endedAt - hop.startedAt : NaN
     );
+    why.append(reason, timing);
 
-    item.append(code, copy, timing);
+    body.append(url, why);
+    item.append(rail, body);
     pathList.appendChild(item);
   });
+
+  // Two or more redirects that the server itself sent, one after the other,
+  // can be replaced by one. Chrome's own HTTPS upgrade is not counted.
+  const serverRedirects = trace.hops.filter(
+    (hop) =>
+      hop.statusCode >= 300 &&
+      hop.statusCode < 400 &&
+      !/internal redirect/i.test(hop.statusLine || "")
+  ).length;
+  advice.hidden = serverRedirects < 2 || Boolean(trace.error);
+  if (!advice.hidden) {
+    advice.textContent = `The server sends ${serverRedirects} redirects in a row. One redirect straight to the final address would be faster.`;
+  }
 
   const redirects = trace.hops.filter(
     (hop) => hop.statusCode >= 300 && hop.statusCode < 400

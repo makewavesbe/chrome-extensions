@@ -56,12 +56,111 @@
   color: #fff;
 }
 
-.hop .chip {
-  min-width: 34px;
+/* The route: one stop per request, joined by a rail. The part of the address
+   a redirect changed is marked. */
+.route {
+  padding: 12px var(--i) 12px 0;
+}
+
+.stop {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+}
+
+.stop-rail {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+}
+
+.stop-rail::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--hairline);
+}
+
+.stop:first-child .stop-rail::before {
+  top: 10px;
+}
+
+.stop.is-final .stop-rail::before {
+  bottom: auto;
+  height: 10px;
+}
+
+.stop-code {
+  position: relative;
+  min-width: 36px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font: 600 11.5px/1.35 var(--mono);
   text-align: center;
 }
 
-.hop .row-title,
-.hop .row-sub {
+.stop-code[data-state="ok"] {
+  background: var(--ok);
+  box-shadow: none;
+  color: #fff;
+}
+
+.stop-code[data-state="error"] {
+  background: var(--danger);
+  box-shadow: none;
+  color: #fff;
+}
+
+.stop-body {
   display: block;
+  min-width: 0;
+  padding-bottom: 14px;
+}
+
+.stop.is-final .stop-body {
+  padding-bottom: 0;
+}
+
+.stop-url {
+  display: block;
+  padding-top: 2px;
+  font: 500 12.5px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.stop-url mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ac) 26%, transparent);
+  color: inherit;
+  font-weight: 700;
+}
+
+.stop-why {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stop-time {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.route .empty {
+  padding-left: calc(var(--i) * 2);
+}
+
+#advice {
+  padding-top: 2px;
 }
