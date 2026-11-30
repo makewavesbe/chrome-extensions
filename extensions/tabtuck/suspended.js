@@ -75,33 +75,45 @@
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Canvas is unavailable");
 
-      context.drawImage(drawable.source, 0, 0, faviconSize, faviconSize);
+      // The site's icon sits in an indigo ring that opens at the top right,
+      // and a crescent sits in the opening. Drawn for a 32px canvas.
+      const ringColour = "#5b5bd6";
+      const centreX = 15;
+      const centreY = 17;
+      context.save();
+      context.beginPath();
+      context.arc(centreX, centreY, 9.5, 0, Math.PI * 2);
+      context.clip();
+      context.globalAlpha = 0.85;
+      context.drawImage(drawable.source, centreX - 9.5, centreY - 9.5, 19, 19);
+      context.restore();
 
-      // A bare crescent in TabTuck's indigo over the bottom-right corner, with
-      // a white edge so it stays readable on any site icon.
-      const moonSize = 22;
-      const moon = (colour) => {
-        const layer = document.createElement("canvas");
-        layer.width = moonSize;
-        layer.height = moonSize;
-        const pen = layer.getContext("2d");
-        pen.fillStyle = colour;
-        pen.beginPath();
-        pen.arc(moonSize * 0.46, moonSize * 0.54, moonSize * 0.42, 0, Math.PI * 2);
-        pen.fill();
-        pen.globalCompositeOperation = "destination-out";
-        pen.beginPath();
-        pen.arc(moonSize * 0.68, moonSize * 0.34, moonSize * 0.36, 0, Math.PI * 2);
-        pen.fill();
-        return layer;
-      };
-      const moonX = faviconSize - moonSize + 1;
-      const moonY = faviconSize - moonSize + 1;
-      const edge = moon("#ffffff");
-      for (const [dx, dy] of [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5], [-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) {
-        context.drawImage(edge, moonX + dx, moonY + dy);
-      }
-      context.drawImage(moon("#5b5bd6"), moonX, moonY);
+      context.strokeStyle = ringColour;
+      context.lineWidth = 2.6;
+      context.beginPath();
+      context.arc(centreX, centreY, 12.8, 0, Math.PI * 2);
+      context.stroke();
+
+      context.globalCompositeOperation = "destination-out";
+      context.beginPath();
+      context.arc(25, 7, 9, 0, Math.PI * 2);
+      context.fill();
+      context.globalCompositeOperation = "source-over";
+
+      const moonSize = 15;
+      const moonLayer = document.createElement("canvas");
+      moonLayer.width = moonSize;
+      moonLayer.height = moonSize;
+      const pen = moonLayer.getContext("2d");
+      pen.fillStyle = ringColour;
+      pen.beginPath();
+      pen.arc(moonSize * 0.46, moonSize * 0.54, moonSize * 0.42, 0, Math.PI * 2);
+      pen.fill();
+      pen.globalCompositeOperation = "destination-out";
+      pen.beginPath();
+      pen.arc(moonSize * 0.68, moonSize * 0.34, moonSize * 0.36, 0, Math.PI * 2);
+      pen.fill();
+      context.drawImage(moonLayer, 17.5, -0.5);
 
       return canvas.toDataURL("image/png");
     } finally {
@@ -148,7 +160,7 @@
     const icon = details.favicon || "";
     const renderId = ++faviconRenderId;
 
-    document.title = `☾ ${title}`;
+    document.title = title;
     faviconImage.src = icon || cachedFaviconFor(details.url) || fallbackIcon;
     document.getElementById("site-title").textContent = title;
     document.getElementById("site-host").textContent = host;
