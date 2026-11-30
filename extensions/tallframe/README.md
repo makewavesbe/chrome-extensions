@@ -8,9 +8,9 @@ Version 0.3.0 · [Download tallframe.zip](https://github.com/makewavesbe/chrome-
 
 ## How to use it
 
-1. Click the icon on the page you want to capture. The popup shows the page size and how many frames it needs.
-2. Press **Capture full page** and leave the tab alone while it scrolls.
-3. Check the preview and press **Download PNG**. The segments in the top card fill as each frame is captured.
+1. Click the icon on the page you want to capture. The top card shows the page height and how many frames it needs.
+2. Press **Capture full page** and leave the tab alone. Tallframe first scrolls the page once to load everything, then captures it frame by frame; the miniature fills as it goes. **Stop** ends it and puts the page back.
+3. The miniature then shows the whole page. Click it to open the image full size, or press **Download PNG**. The round arrow captures again.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 
@@ -18,7 +18,7 @@ It does not work on Chrome's own pages (settings, new tab, the Chrome Web Store)
 
 ## How it works
 
-- Tallframe scrolls the page one screen at a time, takes a picture of each screen, and stitches the pictures into one PNG inside the extension.
+- Tallframe first scrolls the page from top to bottom once, so lazy images load and scroll animations have fired. Then it scrolls one screen at a time, takes a picture of each screen, and stitches the pictures into one PNG inside the extension. Animations are ended instantly while it captures and put back afterwards; a carousel that rotates on a timer can still be caught mid-slide.
 - Sticky headers and other fixed elements are kept in the first frame and hidden in the rest, so they do not repeat down the image. Your scroll position and the hidden elements are put back when the capture ends, fails, or Tallframe is closed halfway. Pages that scroll inside a box instead of the window cannot be captured, and Tallframe says so.
 - Very large pages are refused before the image gets too big for the browser; zoom out or capture in sections instead.
 - Nothing is uploaded.

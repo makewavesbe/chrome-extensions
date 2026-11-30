@@ -8,10 +8,11 @@ Version 0.3.0 · [Download site-rinse.zip](https://github.com/makewavesbe/chrome
 
 ## How to use it
 
-1. Click the icon on the site you want to reset. The popup shows what that site has stored.
-2. Tick what to remove: local and session storage, IndexedDB and Cache Storage, the HTTP cache, cookies, service workers. IndexedDB and Cache Storage start unticked, because web apps keep unsynced drafts there.
-3. Press **Clear selected data**. The button turns red and names the site and how many kinds it will clear; press it again to confirm. Changing a tick box, the tab or the site cancels the confirmation.
-4. Cookies are unticked by default because clearing them signs you out. Chrome clears cookies for the whole domain, including its subdomains.
+1. Click the icon on the site you want to reset. The table lists what that site has stored, with the amount per kind.
+2. Tick what to remove. Databases and cache storage start unticked, because web apps keep unsynced drafts there. A kind the site does not have is greyed out.
+3. The sentence under the table says what will happen, for example that you stay signed in, or that you will be signed out when Cookies is ticked.
+4. Press **Clear N kinds**. The button turns red and names the site; press it again to confirm. Changing a tick box, the tab or the site cancels the confirmation.
+5. Chrome clears cookies for the whole domain, including its subdomains.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 

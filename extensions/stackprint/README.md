@@ -8,9 +8,9 @@ Version 0.2.0 · [Download stackprint.zip](https://github.com/makewavesbe/chrome
 
 ## How to use it
 
-1. Click the icon on any page. Results are grouped by category: platform, frameworks, analytics, consent, marketing, infrastructure, fonts.
-2. Open a result to see the evidence behind it: the script URL, DOM marker, global variable, tag ID or cookie name that matched.
-3. Use the filter box or the category tabs to narrow the list. The bar in the top card shows how the results divide over the categories. The copy button copies the result, and **Scan again** rereads the page.
+1. Click the icon on any page. One sheet lists every category (platform, frameworks, analytics, consent, marketing, infrastructure, fonts) with what was found in it, or "none found".
+2. Click a name to see the evidence under it: the script address, page marker, global variable, tag ID or cookie name that matched. "Likely" or "possible" is shown only when the match is not strong.
+3. The filter field narrows the names. The copy button copies the result, and **Scan again** rereads the page.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 

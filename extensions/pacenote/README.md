@@ -9,11 +9,13 @@ Version 0.4.0 · [Download pacenote.zip](https://github.com/makewavesbe/chrome-e
 ## How to use it
 
 1. Click the icon on the page you want to test and press **Run test**, or open a finished result on pagespeed.web.dev and open Pacenote there.
-2. Give the run a label ("Baseline", "After image fixes") and a note, then **Save session**.
-3. After your fixes, test again and save. Tick two sessions of the same page under **History** to compare them: score and metric changes, audits fixed, new issues, and what is still open. Runs of two different pages are not compared; Pacenote says so instead.
-4. **Create PDF report** (**Create PDF comparison** when two sessions are ticked) opens a printable A4 report; save it with Chrome's **Save as PDF**.
-5. Optional: **Import WebPageTest JSON** (on the WebPageTest result page: Export → Download JSON) adds that tool's findings and a request waterfall to a run.
-6. Running tests from the panel needs a free Google API key: gear icon → Settings. In Google Cloud, enable **PageSpeed Insights API** and **Chrome UX Report API**, then create an API key.
+2. Give the result a label ("Baseline", "After image fixes") and a note, then **Save session**.
+3. After your fixes, test again and save. Pacenote shows the two score rings side by side, the gain in the top card, and each metric as before → after with the change in green or red.
+4. Under it, **Runs of this page** lists every saved run. Tick any two to compare them. Runs of other pages are not in this list.
+5. **Details** on the summary line opens all scores, what was fixed, what is new and what is still open.
+6. **Create PDF** makes a printable A4 report of the comparison; save it with Chrome's **Save as PDF**. The **···** on a run opens it in PageSpeed Insights, makes a PDF of that run alone, or deletes it.
+7. The round **…** button opens **More**: History (every run, grouped by page), Import & export (a WebPageTest JSON, or your whole history as a file) and Settings.
+8. Running tests from Pacenote needs a free Google API key, entered under More → Settings. In Google Cloud, enable **PageSpeed Insights API** and **Chrome UX Report API**, then create an API key.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 

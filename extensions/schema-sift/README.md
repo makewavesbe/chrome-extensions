@@ -8,9 +8,10 @@ Version 0.4.0 · [Download schema-sift.zip](https://github.com/makewavesbe/chrom
 
 ## How to use it
 
-1. Click the icon on any page. Each entity found (Product, Article, BreadcrumbList…) gets a row with a **Complete**, **Valid**, **Optional** or **Errors** label, and a pill with its type in the top card.
-2. Open a row to see which properties are missing, the exact property path, and the full JSON.
-3. The copy button copies everything found as JSON. **Rich Results Test** opens the current page in Google's own tool for the final verdict. The rescan button reads the page again.
+1. Click the icon on any page. Each item found (Product, Article, BreadcrumbList…) is a tab; a tab with a problem says how many errors it has.
+2. The item is shown as a tree, the way the page declares it. A required property that is missing is drawn as an empty slot where it belongs; recommended ones are shown more quietly and fold away when there are many.
+3. **Raw JSON** at the bottom shows the item as the page wrote it.
+4. The copy button copies everything found as JSON. **Rich Results Test** opens the current page in Google's own tool for the final verdict. The round arrow reads the page again.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 

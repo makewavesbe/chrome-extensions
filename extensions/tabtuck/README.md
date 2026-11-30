@@ -6,19 +6,21 @@ Version 0.6.0 · [Download tabtuck.zip](https://github.com/makewavesbe/chrome-ex
 
 <img src="../../screenshots/tabtuck.png" width="300" alt="TabTuck inspecting makewaves.be, light"> <img src="../../screenshots/tabtuck-dark.png" width="300" alt="TabTuck inspecting makewaves.be, dark">
 
+<img src="../../screenshots/tabtuck-sleeping-tabs.png" width="700" alt="Sleeping tabs in the tab bar: each site icon sits in a blue ring with a moon">
+
+Sleeping tabs keep their title; the icon shows they are asleep.
+
 <img src="../../screenshots/tabtuck-wake-page.png" width="700" alt="A sleeping tab: the page is unloaded until you press Wake this tab.">
 
 A sleeping tab: the page is unloaded until you press Wake this tab.
 
 ## How to use it
 
-1. **Sleep this tab** parks the current page. **Sleep other tabs** parks the background tabs in this window. Shortcuts: `Alt+Shift+S` and `Alt+Shift+O`.
-2. A sleeping tab keeps its title and its icon, with a small moon on it. Open it and press **Wake this tab** to load the page again.
-3. **Automatic** parks tabs you have not used for a set time (10 minutes to 4 hours).
-4. **Keep this site awake** and the never-sleep list under **Safeguards** protect sites you always want live.
-5. **Move to Shelf** takes sleeping tabs out of the tab bar and keeps them in a searchable list, to reopen with one click.
-6. The sun button in the bottom bar wakes every sleeping tab.
-7. **Export shelf** copies the shelf as a list of titles and addresses. Shelf items live only in this extension, so export them before removing it.
+1. Click the icon. **This window** lists your tabs: press **Sleep** on one, or **Sleep other tabs** for all background tabs. Shortcuts: `Alt+Shift+S` for the current tab and `Alt+Shift+O` for the others.
+2. A tab that is kept awake says why: unsaved text, playing audio, pinned, a never-sleep site.
+3. A sleeping tab keeps its title, and its icon sits in a blue ring with a small moon. Open it and press **Wake this tab**, or press **Wake** in the list. The sun button wakes every sleeping tab.
+4. **Shelf** holds tabs you put away entirely: the **···** there moves the sleeping tabs to the shelf, opens them all, or exports the list. Shelf items live only in this extension, so export them before removing it.
+5. **Settings** has automatic sleep (after 10 minutes to 4 hours), deep sleep, **Keep this site awake**, the safeguards and the list of sites that never sleep.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 

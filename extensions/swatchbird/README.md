@@ -9,8 +9,9 @@ Version 0.3.0 · [Download swatchbird.zip](https://github.com/makewavesbe/chrome
 ## How to use it
 
 1. Click the icon, then **Pick from screen** and click any pixel, inside or outside the page.
-2. The top card takes the colour you picked and shows its hex value and the contrast ratio against white and against black. Below it is the root-level CSS variable on the page that has this colour, if there is one.
-3. Your seven most recent colours stay as swatches in the top card. Click one to bring it back; the bin button clears them.
+2. The top card takes the colour you picked and shows its hex value, which you can also type. Your seven most recent colours sit under it as swatches; click one to bring it back, **Clear** empties them.
+3. The table shows the colour as text on white and on black, with the contrast ratio and what it is good for: all text, large text only, or not for text.
+4. **On this page** lists the root-level CSS variables that have this colour. **Copy** next to one copies it as `var(--name)`. The copy button in the bar copies the hex.
 
 The toolbar icon opens a popup. To keep it open beside the page, press the pin button at the top right of the coloured card: it moves into Chrome's side panel, which you close with its X. With the panel open, clicking the icon on another tab refreshes the panel for that tab.
 
