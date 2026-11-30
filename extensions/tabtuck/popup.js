@@ -350,11 +350,6 @@ viewTabs.forEach((tab, index) => {
 
 $("#library-search").addEventListener("input", renderShelf);
 
-$("#settings-back").addEventListener("click", () => {
-  const windowTab = $("#window-view-tab");
-  selectView(windowTab);
-  windowTab.focus();
-});
 
 // "···" menu: real buttons, arrow keys move, Escape or a click outside
 // closes it and focus goes back to the button that opened it.
