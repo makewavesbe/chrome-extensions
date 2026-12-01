@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="tabtuck" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>TabTuck</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -41,15 +44,12 @@
           <h2 id="shelf-heading">Shelf</h2>
           <span class="title-end">
             <span id="shelf-count">0</span>
-            <span class="menu-wrap">
-              <button class="more" id="shelf-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="shelf-menu" aria-label="Shelf actions" title="Shelf actions">···</button>
-              <span class="menu" id="shelf-menu" role="menu" aria-labelledby="shelf-more" hidden>
-                <button id="open-all-shelf" type="button" role="menuitem">Open all</button>
-                <button id="export-shelf" type="button" role="menuitem">Export shelf</button>
-                <button id="stash-sleeping" type="button" role="menuitem">Move sleeping tabs here</button>
-              </span>
-            </span>
           </span>
+        </div>
+        <div class="shelf-actions" role="group" aria-label="Shelf actions">
+          <button class="mini" id="stash-sleeping" type="button">Move sleeping tabs here</button>
+          <button class="mini" id="open-all-shelf" type="button">Open all</button>
+          <button class="mini" id="export-shelf" type="button">Export</button>
         </div>
         <label class="search">
           <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -138,6 +138,7 @@
             <circle cx="12" cy="12" r="3.5"></circle>
             <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"></path>
           </svg>
+          <span>Wake all</span>
         </button>
         <button class="bar-primary" id="sleep-others" type="button">Sleep other tabs</button>
       </div>
@@ -145,6 +146,51 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+    <script type="application/json" id="guide">
+      {
+        "name": "TabTuck",
+        "title": "How TabTuck works",
+        "lead": "TabTuck puts tabs you are not using to sleep, so Chrome uses less memory, and keeps any tab with unsaved work or sound awake.",
+        "steps": [
+          "Press Sleep on a tab, or Sleep other tabs for every background tab. Shortcuts: Alt+Shift+S and Alt+Shift+O.",
+          "A tab that stays awake says why: unsaved text, audio, pinned, or a never-sleep site.",
+          "Open a sleeping tab and press Wake this tab, or press Wake in the list.",
+          "Shelf holds tabs you put away entirely. Settings has automatic sleep after a set time."
+        ],
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "Asleep",
+            "text": "How many tabs are sleeping, and how many could."
+          },
+          {
+            "target": "#window-view-tab",
+            "title": "This window",
+            "text": "Your tabs, each with its Sleep or Wake button."
+          },
+          {
+            "target": "#shelf-view-tab",
+            "title": "Shelf",
+            "text": "Tabs you put away entirely. Export them before you remove TabTuck."
+          },
+          {
+            "target": "#settings-view-tab",
+            "title": "Settings",
+            "text": "Automatic sleep, deep sleep and the sites that never sleep."
+          },
+          {
+            "target": "#sleep-others",
+            "title": "Sleep other tabs",
+            "text": "Every background tab sleeps, except those that are kept awake."
+          },
+          {
+            "target": "#wake-all",
+            "title": "Wake all",
+            "text": "Wakes every sleeping tab."
+          }
+        ]
+      }
+    </script>
     <script src="popup.js"></script>
   </body>
 </html>

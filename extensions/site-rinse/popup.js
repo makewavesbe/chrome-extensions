@@ -12,8 +12,11 @@ const consequence = document.getElementById("consequence");
 const draftsHint = document.getElementById("drafts-hint");
 
 // Ticked on every new site, when the site has that kind.
-// The hero line reads "3 stored · of 5 kinds".
+// The hero line reads "3 stored of 5 kinds", one cell per row of the table.
+// A kind Chrome cannot count (the HTTP cache, cookies hidden from scripts)
+// is not counted as stored, and the line says so.
 const KINDS_STATUS = "of 5 kinds";
+let kindsStatus = KINDS_STATUS;
 const CONFIRM_STATUS = "press again to confirm";
 const DEFAULT_TICKED = new Set(["localStorage", "cache"]);
 const TICKS_KEY = "siteRinseTicks";
@@ -129,7 +132,7 @@ function disarm() {
   clearButton.dataset.armed = "false";
   clearButton.textContent = `Clear ${kindsLabel(selectedTypes().length)}`;
   if (hero.dataset.state === "issue" && statusText.textContent === CONFIRM_STATUS) {
-    setStatus("ok", KINDS_STATUS);
+    setStatus("ok", kindsStatus);
   }
 }
 
@@ -137,14 +140,22 @@ function setRowText(id, text) {
   document.getElementById(id).textContent = text;
 }
 
-// The hero shows which of the five kinds this site holds; null = unknown.
+// The hero shows which of the five kinds this site holds. Per kind: true,
+// false, or null when Chrome cannot count it.
 function renderKinds(found) {
   for (const cell of kindCells) {
-    cell.dataset.has = String(Boolean(found?.[cell.dataset.kind]));
+    const has = found ? found[cell.dataset.kind] : null;
+    cell.dataset.has = has === null || has === undefined ? "unknown" : String(has);
   }
   kindCount.textContent = found
-    ? String(Object.values(found).filter(Boolean).length)
+    ? String(Object.values(found).filter((has) => has === true).length)
     : "—";
+  const unknown = found
+    ? Object.values(found).filter((has) => has === null).length
+    : 0;
+  kindsStatus = unknown
+    ? `of 5 kinds · ${unknown === 1 ? "1 can't" : `${unknown} can't`} be counted`
+    : KINDS_STATUS;
 }
 
 // A kind the site does not have is greyed and cannot be ticked; null means
@@ -262,9 +273,10 @@ async function inspect() {
     setAvailable("serviceWorkers", workers > 0);
     renderKinds({
       storage: entries > 0,
-      databases: result.databases > 0,
-      cache: result.caches > 0,
-      cookies: result.cookies > 0,
+      cache: null,
+      databases: result.databases + result.caches > 0,
+      // document.cookie cannot see HttpOnly cookies, so none read is unknown.
+      cookies: result.cookies > 0 ? true : null,
       workers: workers > 0
     });
   } else {
@@ -276,7 +288,7 @@ async function inspect() {
   dataTypes.disabled = false;
   clearButton.disabled = selectedTypes().length === 0;
   updateConsequence();
-  setStatus("ok", result ? KINDS_STATUS : `${KINDS_STATUS} · counts unavailable`);
+  setStatus("ok", result ? kindsStatus : `${KINDS_STATUS} · counts unavailable`);
 }
 
 dataTypes.addEventListener("change", () => {

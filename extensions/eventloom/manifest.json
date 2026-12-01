@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Eventloom \u2014 Data Layer Inspector",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Inspect dataLayer, GTM, GA4, ecommerce, and consent events in a private live side panel.",
   "minimum_chrome_version": "142",
   "permissions": [

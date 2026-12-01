@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="site-rinse" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SiteRinse</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -22,8 +25,8 @@
         </div>
         <div class="hero-graphic kinds" id="kinds" aria-hidden="true">
           <span class="kind" data-kind="storage"></span>
-          <span class="kind" data-kind="databases"></span>
           <span class="kind" data-kind="cache"></span>
+          <span class="kind" data-kind="databases"></span>
           <span class="kind" data-kind="cookies"></span>
           <span class="kind" data-kind="workers"></span>
         </div>
@@ -73,6 +76,7 @@
             <path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"></path>
             <path d="M19.5 4v3.8h-3.8"></path>
           </svg>
+          <span>Recheck</span>
         </button>
         <button class="bar-primary" id="clear" type="button" disabled>Clear 0 kinds</button>
         <button class="bar-primary" id="reload" type="button" hidden>Reload page</button>
@@ -80,6 +84,47 @@
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="application/json" id="guide">
+      {
+        "name": "SiteRinse",
+        "title": "How SiteRinse works",
+        "lead": "SiteRinse clears what one site has stored in your browser (storage, cache, databases, cookies, service workers) without touching other sites.",
+        "steps": [
+          "Open it on the site you want to reset. The table shows what that site has stored.",
+          "Tick what to remove. The sentence under the table tells you whether you will be signed out.",
+          "Press Clear, then press it again to confirm. It names the site, so you know what you are clearing.",
+          "Reload the page to start fresh."
+        ],
+        "note": "Databases and cache storage start unticked: web apps keep unsynced drafts there.",
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "What is stored",
+            "text": "How many kinds of data this site keeps in your browser."
+          },
+          {
+            "target": "#data-types",
+            "title": "Pick what to clear",
+            "text": "One row per kind, with the amount. Your ticks are remembered for next time."
+          },
+          {
+            "target": "#consequence",
+            "title": "What will happen",
+            "text": "Says plainly whether you stay signed in."
+          },
+          {
+            "target": "#clear",
+            "title": "Clear",
+            "text": "Press once, then again to confirm."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="popup.js"></script>
   </body>
 </html>

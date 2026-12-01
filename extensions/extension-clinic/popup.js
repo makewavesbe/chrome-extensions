@@ -247,7 +247,15 @@ function extensionRow(item, id, { withReach = true, readOnly = false } = {}) {
     // The permission summary and where it came from, as before the redesign.
     const detail = document.createElement("span");
     detail.className = "ext-detail muted";
-    detail.textContent = [item.value, item.note].filter(Boolean).join(" · ");
+    // The note already ends in "loaded unpacked", so the summary does not
+    // open with it as well.
+    const value =
+      item.installType === "development"
+        ? item.value
+            .replace(/^Loaded unpacked(, check it is yours)?( — )?/, "")
+            .replace(/^./, (first) => first.toUpperCase())
+        : item.value;
+    detail.textContent = [value, item.note].filter(Boolean).join(" · ");
     detail.title = detail.textContent;
     main.append(detail);
   }
@@ -489,7 +497,11 @@ function syncIsolationCard() {
   const running = Boolean(isolation);
   const mode = cardMode();
   isolationBar.dataset.state = running ? "running" : "idle";
-  refreshButton.hidden = running;
+  // Copy and Recheck belong to the audit; the test view has only its own button.
+  refreshButton.hidden = running || currentView === "culprit";
+  copyReportButton.hidden = currentView === "culprit";
+  // On Audit the tab above already leads to the test; a second button would repeat it.
+  runIsolationButton.hidden = !running && currentView !== "culprit";
   question.hidden = true;
   questionText.hidden = true;
 

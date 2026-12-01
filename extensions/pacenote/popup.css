@@ -725,10 +725,6 @@ textarea.input {
   align-self: center;
 }
 
-#more .tabs {
-  border-bottom: 0;
-}
-
 .link {
   padding: 0;
   border: 0;
@@ -809,19 +805,74 @@ textarea.input {
   font-style: italic;
 }
 
-#more-toggle {
-  display: inline-flex;
+#run-form .hint-line {
+  margin: 0 0 6px;
+}
+
+/* Google API key: one line with its Save button. */
+.key-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.key-line {
+  display: flex;
+  gap: 8px;
+}
+
+.key-line .input {
+  flex: 1;
+  min-width: 0;
+}
+
+#key-state[data-state="ok"] {
+  color: var(--ok);
+}
+
+#key-state[data-state="warn"] {
+  color: var(--warn);
+}
+
+/* Backup & import: one row per source, the action at the right. */
+.io-row {
+  display: flex;
   align-items: center;
+  gap: 12px;
+  padding: 11px var(--i);
+}
+
+.io-row + .io-row,
+.io > #pending + .io-row,
+.io-note + .io-row {
+  border-top: 0.5px solid var(--hairline);
+}
+
+.io-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+}
+
+.io-text b {
+  font-weight: 600;
+}
+
+.io-row .btn-row,
+.io-row > .mini,
+#import-buttons {
+  flex: none;
+  display: flex;
   gap: 6px;
 }
 
-#more-toggle svg {
-  width: 18px;
-  height: 18px;
-  fill: currentColor;
-  stroke: none;
+.io-note {
+  margin: -6px var(--i) 0;
+  padding-bottom: 10px;
 }
 
-#run-form .hint-line {
-  margin: 0 0 6px;
+.io > #pending {
+  border-top: 0.5px solid var(--hairline);
 }

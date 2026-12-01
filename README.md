@@ -8,18 +8,18 @@ They all work the same way: nothing runs on a page until you click the extension
 
 | | Extension | What it does | Download |
 |---|---|---|---|
-| <img src="extensions/eventloom/icons/icon48.png" width="32" alt=""> | [**Eventloom**](extensions/eventloom/README.md)<br>v0.2.0 | See what a site pushes to its dataLayer: GTM, GA4, ecommerce and consent events. | [eventloom.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/eventloom.zip) |
-| <img src="extensions/extension-clinic/icons/icon48.png" width="32" alt=""> | [**Extension Clinic**](extensions/extension-clinic/README.md)<br>v0.3.0 | Audit the extensions you have installed, and find the one that breaks a page. | [extension-clinic.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/extension-clinic.zip) |
-| <img src="extensions/pacenote/icons/icon48.png" width="32" alt=""> | [**Pacenote**](extensions/pacenote/README.md)<br>v0.4.0 | Keep a history of PageSpeed Insights and WebPageTest runs, compare them, and export a PDF report. | [pacenote.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/pacenote.zip) |
-| <img src="extensions/page-signals/icons/icon48.png" width="32" alt=""> | [**Page Signals**](extensions/page-signals/README.md)<br>v0.4.0 | SEO check of the rendered page: title, description, canonical, robots, social previews, hreflang, images and links. | [page-signals.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/page-signals.zip) |
-| <img src="extensions/page-spine/icons/icon48.png" width="32" alt=""> | [**Page Spine**](extensions/page-spine/README.md)<br>v0.3.0 | See a page's H1–H6 outline, with hierarchy problems flagged. | [page-spine.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/page-spine.zip) |
-| <img src="extensions/rediradar/icons/icon48.png" width="32" alt=""> | [**Rediradar**](extensions/rediradar/README.md)<br>v0.3.0 | See the full redirect chain of the current page, with status codes and timing. | [rediradar.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/rediradar.zip) |
-| <img src="extensions/schema-sift/icons/icon48.png" width="32" alt=""> | [**Schema Sift**](extensions/schema-sift/README.md)<br>v0.4.0 | Extract and validate structured data (JSON-LD and Microdata) from the live page. | [schema-sift.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/schema-sift.zip) |
-| <img src="extensions/site-rinse/icons/icon48.png" width="32" alt=""> | [**SiteRinse**](extensions/site-rinse/README.md)<br>v0.3.0 | Clear cookies, storage, caches and service workers for the current site only. | [site-rinse.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/site-rinse.zip) |
-| <img src="extensions/stackprint/icons/icon48.png" width="32" alt=""> | [**Stackprint**](extensions/stackprint/README.md)<br>v0.2.0 | See which platform, frameworks, analytics, consent tool, CDN, fonts and marketing pixels a page uses. | [stackprint.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/stackprint.zip) |
-| <img src="extensions/swatchbird/icons/icon48.png" width="32" alt=""> | [**Swatchbird**](extensions/swatchbird/README.md)<br>v0.3.0 | Pick any colour on screen, check its contrast, and find the matching CSS variable. | [swatchbird.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/swatchbird.zip) |
-| <img src="extensions/tabtuck/icons/icon-48.png" width="32" alt=""> | [**TabTuck**](extensions/tabtuck/README.md)<br>v0.6.0 | Put idle tabs to sleep to save memory, with a visible wake page so nothing reloads by accident. | [tabtuck.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/tabtuck.zip) |
-| <img src="extensions/tallframe/icons/icon48.png" width="32" alt=""> | [**Tallframe**](extensions/tallframe/README.md)<br>v0.3.0 | Take a full-page screenshot that never leaves your computer. | [tallframe.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/tallframe.zip) |
+| <img src="extensions/eventloom/icons/icon48.png" width="32" alt=""> | [**Eventloom**](extensions/eventloom/README.md)<br>v0.3.0 | See what a site pushes to its dataLayer: GTM, GA4, ecommerce and consent events. | [eventloom.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/eventloom.zip) |
+| <img src="extensions/extension-clinic/icons/icon48.png" width="32" alt=""> | [**Extension Clinic**](extensions/extension-clinic/README.md)<br>v0.4.0 | Audit the extensions you have installed, and find the one that breaks a page. | [extension-clinic.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/extension-clinic.zip) |
+| <img src="extensions/pacenote/icons/icon48.png" width="32" alt=""> | [**Pacenote**](extensions/pacenote/README.md)<br>v0.5.0 | Keep a history of PageSpeed Insights and WebPageTest runs, compare them, and export a PDF report. | [pacenote.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/pacenote.zip) |
+| <img src="extensions/page-signals/icons/icon48.png" width="32" alt=""> | [**Page Signals**](extensions/page-signals/README.md)<br>v0.5.0 | SEO check of the rendered page: title, description, canonical, robots, social previews, hreflang, images and links. | [page-signals.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/page-signals.zip) |
+| <img src="extensions/page-spine/icons/icon48.png" width="32" alt=""> | [**Page Spine**](extensions/page-spine/README.md)<br>v0.4.0 | See a page's H1–H6 outline, with hierarchy problems flagged. | [page-spine.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/page-spine.zip) |
+| <img src="extensions/rediradar/icons/icon48.png" width="32" alt=""> | [**Rediradar**](extensions/rediradar/README.md)<br>v0.4.0 | See the full redirect chain of the current page, with status codes and timing. | [rediradar.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/rediradar.zip) |
+| <img src="extensions/schema-sift/icons/icon48.png" width="32" alt=""> | [**Schema Sift**](extensions/schema-sift/README.md)<br>v0.5.0 | Extract and validate structured data (JSON-LD and Microdata) from the live page. | [schema-sift.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/schema-sift.zip) |
+| <img src="extensions/site-rinse/icons/icon48.png" width="32" alt=""> | [**SiteRinse**](extensions/site-rinse/README.md)<br>v0.4.0 | Clear cookies, storage, caches and service workers for the current site only. | [site-rinse.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/site-rinse.zip) |
+| <img src="extensions/stackprint/icons/icon48.png" width="32" alt=""> | [**Stackprint**](extensions/stackprint/README.md)<br>v0.3.0 | See which platform, frameworks, analytics, consent tool, CDN, fonts and marketing pixels a page uses. | [stackprint.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/stackprint.zip) |
+| <img src="extensions/swatchbird/icons/icon48.png" width="32" alt=""> | [**Swatchbird**](extensions/swatchbird/README.md)<br>v0.4.0 | Pick any colour on screen, check its contrast, and find the matching CSS variable. | [swatchbird.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/swatchbird.zip) |
+| <img src="extensions/tabtuck/icons/icon-48.png" width="32" alt=""> | [**TabTuck**](extensions/tabtuck/README.md)<br>v0.7.0 | Put idle tabs to sleep to save memory, with a visible wake page so nothing reloads by accident. | [tabtuck.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/tabtuck.zip) |
+| <img src="extensions/tallframe/icons/icon48.png" width="32" alt=""> | [**Tallframe**](extensions/tallframe/README.md)<br>v0.4.0 | Take a full-page screenshot that never leaves your computer. | [tallframe.zip](https://github.com/makewavesbe/chrome-extensions/raw/main/dist/tallframe.zip) |
 
 Click a name for a screenshot, how to use it and how it works.
 
@@ -70,11 +70,17 @@ These extensions are not in the Chrome Web Store. You install one by handing Chr
 
 Chrome may show a "Disable developer mode extensions" notice when it starts. That is Chrome's standard warning for extensions installed this way; close it to keep them on.
 
+### How it works, inside each extension
+
+The **?** at the top of each coloured card explains in a few steps what the extension does, and **Show me around** lights up its controls one by one.
+
 ### Popup or side panel
 
 The toolbar icon always opens a popup for the tab you are on. To keep an extension open beside the page, press the pin button at the top right of its coloured card: it moves into Chrome's side panel. Close the panel with its X; the icon then opens the popup again.
 
 ### Updating
+
+Each extension checks this repository at most every six hours. When a newer version is out, a note under its coloured card says so, with a **Download** button; it sends nothing about you or your pages. Versions from before 1 December 2026 do not have this check yet, so update those once by hand.
 
 Download the new zip, replace the contents of the folder you loaded, and click the reload arrow on the extension's card at `chrome://extensions`. Keep the folder in the same place: Chrome ties an extension's saved data to the folder's location, so a folder in a new place starts empty.
 

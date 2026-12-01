@@ -12,10 +12,6 @@ const labelInput = $("#label");
 const notesInput = $("#notes");
 const saveButton = $("#save");
 const reportCurrentButton = $("#report-current");
-const siteSelect = $("#site");
-const historyList = $("#history");
-const historyEmpty = $("#history-empty");
-const historyDetail = $("#history-detail");
 const compareSection = $("#compare-section");
 const compareCard = $("#compare");
 const pageRunList = $("#page-runs");
@@ -24,7 +20,6 @@ const savedHeading = $("#saved-heading");
 const savedPages = $("#saved-pages");
 const savedCount = $("#saved-count");
 const detailsView = $("#details");
-const siteRow = $("#site-row");
 const issueToggle = $("#issue-toggle");
 const gauges = $("#gauges");
 const summaryRow = $("#summary");
@@ -32,10 +27,7 @@ const summaryCounts = $("#summary-counts");
 const issuesBox = $("#issues");
 const singleHint = $("#single-hint");
 const historyWarning = $("#history-warning");
-const moreToggle = $("#more-toggle");
 const homeView = $("#home");
-const moreView = $("#more");
-const moreTabs = [...document.querySelectorAll('#more [role="tab"]')];
 const reportButton = $("#report");
 const formTabs = [...document.querySelectorAll(".form-tab")];
 const toast = $("#toast");
@@ -52,7 +44,6 @@ const runForm = $("#run-form");
 const runUrl = $("#run-url");
 const runStatus = $("#run-status");
 const settingsSection = $("#settings-section");
-const settingsButton = $("#settings");
 const apiKeyInput = $("#api-key");
 const backupNote = $("#backup-note");
 
@@ -77,7 +68,6 @@ const SHORT_CATEGORY = {
 let current = null;
 let sessions = [];
 let selected = [];
-let site = "";
 let form = "mobile";
 let refreshTimer = 0;
 let toastTimer = 0;
@@ -91,7 +81,7 @@ let apiKey = "";
 let job = null;
 let tabSite = "";
 let tabUrl = "";
-// A page chosen by ticking runs under History; cleared when the tab changes.
+// A page chosen under Saved pages; cleared when the tab changes.
 let pickedPage = "";
 const MAX_CHART_RUNS = 30;
 // Lighthouse's order of the lab metrics.
@@ -144,7 +134,7 @@ function formScore(session, key) {
   return Number.isFinite(score) ? score : null;
 }
 
-// The page the home view is about: one picked under History, else the
+// The page the home view is about: one picked under Saved pages, else the
 // page a pending result tested, else the active tab's page.
 function homePage() {
   if (pickedPage) return pickedPage;
@@ -435,7 +425,6 @@ async function saveCurrent() {
     saveButton.disabled = false;
   }
   await loadSessions();
-  site = siteOf(session.testedUrl);
   if (!existing && !host) {
     // Default comparison: the page's first run against the one just saved.
     const pageSessions = sessionsForPage(session.testedUrl);
@@ -502,7 +491,7 @@ testErrorSettings.addEventListener("click", () => openSettings());
 function pageChanged() {
   if (job?.state === "error") dismissedJobAt = job.startedAt;
   testError.hidden = true;
-  if (!detailsView.hidden || !moreView.hidden) showHome();
+  if (!detailsView.hidden) showHome();
 }
 
 // Run test tests the URL field when it is on screen, else the home page.
@@ -542,28 +531,11 @@ $("#discard").addEventListener("click", async () => {
   renderCurrent();
 });
 
-// ---------- Views: home and More ----------
+// ---------- Views: home and details ----------
 
 function showView(view) {
-  for (const candidate of [homeView, detailsView, moreView]) candidate.hidden = candidate !== view;
-  const more = view === moreView;
-  moreToggle.setAttribute("aria-expanded", String(more));
-  moreToggle.setAttribute("aria-label", more ? "Back to the comparison" : "More: history, import and settings");
-  moreToggle.title = more ? "Back" : "History, import & export, settings";
-  $("#more-label").textContent = more ? "Back" : "More";
+  for (const candidate of [homeView, detailsView]) candidate.hidden = candidate !== view;
   document.querySelector(".shell").scrollTop = 0;
-}
-
-function showMore(tabId = "tab-history") {
-  // History opens on the site of the page in view when it has runs.
-  const viewSite = current?.testedUrl ? siteOf(current.testedUrl) : tabSite;
-  if (viewSite && sessions.some((session) => siteOf(session.testedUrl) === viewSite)) {
-    site = viewSite;
-    renderSites();
-  }
-  showView(moreView);
-  selectTab(tabId);
-  renderHistory();
 }
 
 function showHome() {
@@ -576,9 +548,6 @@ document.addEventListener("keydown", (event) => {
   if (!detailsView.hidden) {
     showHome();
     issueToggle.focus();
-  } else if (!moreView.hidden) {
-    showHome();
-    moreToggle.focus();
   }
 });
 
@@ -589,41 +558,32 @@ function showDetails() {
   heading.focus();
 }
 
-function selectTab(tabId, focus = false) {
-  for (const tab of moreTabs) {
-    const on = tab.id === tabId;
-    tab.setAttribute("aria-selected", String(on));
-    tab.tabIndex = on ? 0 : -1;
-    $("#" + tab.getAttribute("aria-controls")).hidden = !on;
-    if (on && focus) tab.focus();
-  }
-}
-
-moreToggle.addEventListener("click", () => (moreView.hidden ? showMore() : showHome()));
 issueToggle.addEventListener("click", showDetails);
 $("#details-back").addEventListener("click", () => {
   showHome();
   issueToggle.focus();
 });
-$("#back").addEventListener("click", () => {
-  showHome();
-  moreToggle.focus();
-});
-moreTabs.forEach((tab, index) => {
-  tab.addEventListener("click", () => selectTab(tab.id));
-  tab.addEventListener("keydown", (event) => {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
-    selectTab(moreTabs[(index + step + moreTabs.length) % moreTabs.length].id, true);
-  });
-});
 
 // ---------- Settings ----------
 
+// Without a key the block sits right under the test form, because Run test
+// needs it; once a key is saved it moves to the bottom, out of the way.
+function placeKeyBlock() {
+  const keyState = $("#key-state");
+  keyState.textContent = apiKey ? "Saved" : "Needed to run tests";
+  keyState.dataset.state = apiKey ? "ok" : "warn";
+  $("#key-help").hidden = Boolean(apiKey);
+  if (document.activeElement !== apiKeyInput) apiKeyInput.value = apiKey;
+  const anchor = apiKey ? $(".io").previousElementSibling : noAnalysis.nextElementSibling;
+  if (anchor !== settingsSection && settingsSection.nextElementSibling !== anchor) {
+    anchor.before(settingsSection);
+  }
+}
+
 function openSettings() {
+  showHome();
   apiKeyInput.value = apiKey;
-  showMore("settings");
+  settingsSection.scrollIntoView({ block: "nearest" });
   apiKeyInput.focus();
 }
 
@@ -631,6 +591,7 @@ $("#save-key").addEventListener("click", async () => {
   apiKey = apiKeyInput.value.trim();
   await chrome.storage.local.set({ [KEYS.apiKey]: apiKey });
   showToast(apiKey ? "Key saved" : "Key removed");
+  placeKeyBlock();
 });
 $("#open-console").addEventListener("click", () =>
   chrome.tabs.create({ url: "https://console.cloud.google.com/apis/credentials" })
@@ -665,7 +626,6 @@ function renderBackup(info) {
     (info.screenshotsLeftOut ? " Page screenshots were left out because the file would be too large; Export history keeps them." : "");
 }
 
-// ---------- History ----------
 
 async function loadSessions() {
   sessions = await listSessions();
@@ -675,18 +635,7 @@ function sessionsForSite(key) {
   return sessions.filter((session) => siteOf(session.testedUrl) === key);
 }
 
-function renderSites() {
-  const sites = [...new Set(sessions.map((session) => siteOf(session.testedUrl)))];
-  if (!sites.includes(site)) {
-    site = current && sites.includes(siteOf(current.testedUrl))
-      ? siteOf(current.testedUrl)
-      : sites.includes(tabSite) ? tabSite : sites[0] || "";
-  }
-  siteRow.hidden = true;
-  siteSelect.replaceChildren(...sites.map((key) => el("option", { value: key, selected: key === site }, key)));
-}
-
-// ---------- Run rows (home list and History) ----------
+// ---------- Run rows ----------
 // One design everywhere: tick box, label and date, the two scores as
 // coloured numbers, and one "···" menu for the row's other actions.
 
@@ -746,36 +695,6 @@ function markTicks() {
     box.checked = on;
     box.closest("li").dataset.selected = String(on);
   }
-}
-
-// History lists every run of the site, grouped by page.
-function renderHistory() {
-  // Everything that is saved, on one screen: no site to pick first.
-  const rows = sessions;
-  historyEmpty.hidden = rows.length > 0;
-  historyDetail.hidden = rows.length === 0;
-  const pages = new Map();
-  for (const session of rows) {
-    const key = pageOf(session.testedUrl);
-    if (!pages.has(key)) pages.set(key, []);
-    pages.get(key).push(session);
-  }
-  historyDetail.textContent = `${rows.length} run${rows.length === 1 ? "" : "s"} of ${pages.size} page${pages.size === 1 ? "" : "s"}. Tick two runs of one page to compare them.`;
-  const groupKey = [...pages.keys()].join("|");
-  if (historyList.dataset.key !== groupKey) {
-    historyList.dataset.key = groupKey;
-    historyList.replaceChildren(...[...pages.values()].flatMap((runs) => [
-      el("div", { className: "title-row" }, el("h3", {}, `${siteOf(runs[0].testedUrl)}${pathOf(runs[0].testedUrl) === "/" ? "" : pathOf(runs[0].testedUrl)}`), el("span", { className: "group-count" })),
-      el("ol", { className: "sheet run-list" })
-    ]));
-  }
-  const lists = [...historyList.querySelectorAll("ol")];
-  const counts = [...historyList.querySelectorAll(".group-count")];
-  [...pages.values()].forEach((runs, index) => {
-    counts[index].textContent = `${runs.length} run${runs.length === 1 ? "" : "s"}`;
-    fillRuns(lists[index], runs);
-  });
-  markTicks();
 }
 
 // Ticking updates the rows in place, so the focused box keeps focus. A third
@@ -862,7 +781,7 @@ function chosenRuns() {
   return sessions.filter((session) => selected.includes(session.id));
 }
 
-// Different pages never compare: say so under History and offer no PDF.
+// Different pages never compare: say so and offer no PDF.
 function renderSelectionState() {
   const chosen = chosenRuns();
   const pages = [...new Set(chosen.map((session) => pageOf(session.testedUrl)))];
@@ -897,7 +816,7 @@ function confirmDelete(button, session) {
     await loadSessions();
     renderAll();
     const rows = list?.isConnected ? [...list.querySelectorAll(".run-row .more")] : [];
-    (rows[Math.min(index, rows.length - 1)] || moreToggle).focus();
+    (rows[Math.min(index, rows.length - 1)] || runTestButton).focus();
     showToast("Run deleted");
   });
 }
@@ -927,24 +846,20 @@ function renderHome() {
   compareSection.hidden = runs.length === 0;
 
   // Keep the selection on this page; default to its first and newest run.
-  if (!moreView.hidden) {
-    // Ticks under History are left alone while that view is open.
-  } else {
-    selected = selected.filter((id) => runs.some((session) => session.id === id));
-    if (!selected.length) {
-      // Default pair: the newest run that has an earlier run to compare
-      // with (same tool on a device), and the first such earlier run; else
-      // simply the first and newest run.
-      let pair = runs.length >= 2 ? [runs[0].id, runs[runs.length - 1].id] : runs.map((run) => run.id);
-      for (let index = runs.length - 1; index > 0; index -= 1) {
-        const first = runs.slice(0, index).find((run) => formsOf(run, runs[index]).length);
-        if (first) {
-          pair = [first.id, runs[index].id];
-          break;
-        }
+  selected = selected.filter((id) => runs.some((session) => session.id === id));
+  if (!selected.length) {
+    // Default pair: the newest run that has an earlier run to compare
+    // with (same tool on a device), and the first such earlier run; else
+    // simply the first and newest run.
+    let pair = runs.length >= 2 ? [runs[0].id, runs[runs.length - 1].id] : runs.map((run) => run.id);
+    for (let index = runs.length - 1; index > 0; index -= 1) {
+      const first = runs.slice(0, index).find((run) => formsOf(run, runs[index]).length);
+      if (first) {
+        pair = [first.id, runs[index].id];
+        break;
       }
-      selected = pair;
     }
+    selected = pair;
   }
   renderSelectionState();
 
@@ -1347,7 +1262,6 @@ async function savePending() {
   }
   pending = null;
   await loadSessions();
-  site = siteOf(session.testedUrl);
   renderAll();
   showToast(target ? `Added ${PacenoteSources.get(tool).short} to “${target.label || "run"}”` : "Run saved");
 }
@@ -1573,8 +1487,7 @@ $("#import-file").addEventListener("change", async (event) => {
 // ---------- Wiring ----------
 
 function renderAll() {
-  renderSites();
-  renderHistory();
+  placeKeyBlock();
   renderPending(false);
   if (current) renderCurrent({ ok: true });
   else renderHome();
@@ -1582,13 +1495,6 @@ function renderAll() {
 
 saveButton.addEventListener("click", saveCurrent);
 $("#open-psi").addEventListener("click", () => chrome.tabs.create({ url: PSI_HOST }));
-siteSelect.addEventListener("change", () => {
-  site = siteSelect.value;
-  selected = [];
-  renderHistory();
-  renderSelectionState();
-});
-
 chrome.tabs.onActivated.addListener(() => {
   pickedPage = "";
   if (!detailsView.hidden) showHome();
@@ -1604,7 +1510,10 @@ chrome.runtime.onMessage.addListener((message) => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes[KEYS.backup]) renderBackup(changes[KEYS.backup].newValue);
-  if (changes[KEYS.apiKey]) apiKey = changes[KEYS.apiKey].newValue || "";
+  if (changes[KEYS.apiKey]) {
+    apiKey = changes[KEYS.apiKey].newValue || "";
+    placeKeyBlock();
+  }
   if (changes[KEYS.job] || changes[KEYS.pending]) {
     if (changes[KEYS.pending]?.newValue) showToast("Test finished");
     scheduleRefresh(0);

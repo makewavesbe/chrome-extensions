@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="extension-clinic" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Extension Clinic</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -62,18 +65,65 @@
             <rect x="8" y="8" width="11" height="11" rx="2.5"></rect>
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
           </svg>
+          <span>Copy</span>
         </button>
         <button class="bar-round glass" id="refresh" type="button" aria-label="Audit extensions again" title="Audit extensions again">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"></path>
             <path d="M19.5 4v3.8h-3.8"></path>
           </svg>
+          <span>Recheck</span>
         </button>
         <button class="bar-primary" id="run-isolation" type="button">Find the culprit</button>
       </div>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="application/json" id="guide">
+      {
+        "name": "Extension Clinic",
+        "title": "How Extension Clinic works",
+        "lead": "Extension Clinic checks the extensions you have installed for risky access, and finds the one that breaks a page.",
+        "steps": [
+          "Audit lists only the extensions that need a look, grouped by reason. \"here\" means it can read or change the site in this tab.",
+          "A switch turns an extension off; it asks first, so a stray click does nothing.",
+          "Page broken? Open Find the culprit on that page and press Start. Each answer to \"Is the page still broken?\" halves the suspects.",
+          "At the end it names the likely extension, and everything else is back on."
+        ],
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "To check",
+            "text": "How many installed extensions deserve a look. The same number is on the toolbar icon."
+          },
+          {
+            "target": ".tabs",
+            "title": "Two jobs",
+            "text": "Audit reviews access. Find the culprit tracks down the extension that breaks a page."
+          },
+          {
+            "target": "#signal-groups",
+            "title": "Needs a look",
+            "text": "Each row says what the extension can reach and why it is listed."
+          },
+          {
+            "target": "#others-fold",
+            "title": "The rest",
+            "text": "Extensions whose access fits what they do are folded away here."
+          },
+          {
+            "target": "#copy-report",
+            "title": "Copy",
+            "text": "Copies the audit as text, ready to paste into a ticket."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="risk.js"></script>
     <script src="halving.js"></script>
     <script src="popup.js"></script>

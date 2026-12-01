@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="page-signals" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Page Signals</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -90,18 +93,70 @@
             <rect x="8" y="8" width="11" height="11" rx="2.5"></rect>
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
           </svg>
+          <span>Copy</span>
         </button>
         <button class="bar-round glass" id="refresh" type="button" aria-label="Scan page again" title="Scan page again">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"></path>
             <path d="M19.5 4.5v4h-4"></path>
           </svg>
+          <span>Rescan</span>
         </button>
         <button class="bar-primary" id="run-technical" type="button" title="Check response, headers, internal links, robots.txt and sitemap" disabled>Run technical pass</button>
       </div>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="application/json" id="guide">
+      {
+        "name": "Page Signals",
+        "title": "How Page Signals works",
+        "lead": "Page Signals checks the search signals of the page you are on, such as its title and meta description, and scores them.",
+        "steps": [
+          "Open it on any page. The score and every signal appear straight away.",
+          "Tap the score to see how it is made up. Switch to Issues to see only what needs work.",
+          "Run technical pass adds what the server says: status, redirects, X-Robots-Tag, internal links, robots.txt and the sitemap.",
+          "The play button on External pass checks outgoing links."
+        ],
+        "tour": [
+          {
+            "target": "#score-summary",
+            "title": "The score",
+            "text": "A weighted page audit, 0 to 100. Tap it for the breakdown. It is not a Google ranking score."
+          },
+          {
+            "target": ".hero-graphic",
+            "title": "One cell per signal",
+            "text": "Lit cells are the signals with an issue."
+          },
+          {
+            "target": ".audits",
+            "title": "Deeper passes",
+            "text": "The technical pass requests the page and its internal links; the external pass checks outgoing links."
+          },
+          {
+            "target": ".filters",
+            "title": "All or only issues",
+            "text": "Issues hides every signal that is fine."
+          },
+          {
+            "target": "#signal-groups",
+            "title": "The signals",
+            "text": "Each signal with its value and what to fix. The copy button next to a value copies it."
+          },
+          {
+            "target": "#run-technical",
+            "title": "Run technical pass",
+            "text": "Checks the response, headers, internal links, robots.txt and the sitemap."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="popup.js"></script>
   </body>
 </html>

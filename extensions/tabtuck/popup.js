@@ -390,12 +390,6 @@ function render(next) {
   $("#stash-sleeping").disabled = next.sleepingTabs.length === 0;
   $("#open-all-shelf").disabled = shelfTabs.length === 0;
   $("#export-shelf").disabled = shelfTabs.length === 0;
-  // A menu with nothing to do does not open.
-  $("#shelf-more").disabled = [
-    "#open-all-shelf",
-    "#export-shelf",
-    "#stash-sleeping",
-  ].every((selector) => $(selector).disabled);
   renderDomains(settings.allowlist);
   renderShelf();
 }
@@ -507,7 +501,6 @@ document.addEventListener("click", (event) => {
   if (openMenu && !openMenu.menu.contains(event.target)) closeMenu(false);
 });
 
-wireMenu($("#shelf-more"), $("#shelf-menu"));
 
 function wireSettingToggle(control, key, messages) {
   control.addEventListener("click", async () => {

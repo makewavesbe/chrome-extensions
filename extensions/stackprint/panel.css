@@ -142,3 +142,10 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* "Allow and scan" is the only way forward, so it takes the colour. */
+#refresh[data-call="true"] {
+  background: var(--ac-ink);
+  color: var(--on-ac);
+  box-shadow: none;
+}

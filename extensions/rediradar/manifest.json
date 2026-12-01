@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rediradar \u2014 Redirect Inspector",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minimum_chrome_version": "142",
   "description": "Shows the complete redirect path for the current page with status codes, timing, and errors.",
   "permissions": [

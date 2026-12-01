@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="pacenote" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pacenote</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -92,49 +95,39 @@
           <span id="saved-count"></span>
         </div>
         <ol class="sheet run-list" id="saved-pages" aria-labelledby="saved-heading" hidden></ol>
-      </div>
+        <p class="hint warn-line" id="history-warning" hidden></p>
 
-      <!-- Details of the comparison: replaces the main view. -->
-      <div class="view" id="details" hidden>
-        <div class="title-row">
-          <h2>Details</h2>
-          <button class="back" id="details-back" type="button">Back</button>
-        </div>
-        <div class="view" id="issues"></div>
-      </div>
-
-      <!-- More: everything set once or rarely needed. -->
-      <div class="view" id="more" hidden>
-        <div class="title-row">
-          <h2>More</h2>
-          <button class="back" id="back" type="button">Back</button>
-        </div>
-        <div class="sheet">
-          <div class="tabs" role="tablist" aria-label="More">
-            <button type="button" role="tab" id="tab-history" aria-selected="true" aria-controls="panel-history">History</button>
-            <button type="button" role="tab" id="tab-io" aria-selected="false" aria-controls="panel-io" tabindex="-1">Import &amp; export</button>
-            <button type="button" role="tab" id="settings" aria-selected="false" aria-controls="settings-section" tabindex="-1">Settings</button>
-          </div>
-        </div>
-
-        <div class="view" role="tabpanel" id="panel-history" aria-labelledby="tab-history">
-          <div class="title-row" id="site-row" hidden>
-            <h2>Site</h2>
-            <select class="select" id="site" aria-label="Site"></select>
-          </div>
-          <p class="hint" id="history-detail"></p>
-          <p class="hint" id="history-empty">No runs saved yet. Pacenote backs them up to Downloads/Pacenote backups; after reinstalling, bring them back under Import &amp; export.</p>
-          <p class="hint warn-line" id="history-warning" hidden></p>
-          <div class="view" id="history" aria-label="Saved runs by page"></div>
-        </div>
-
-        <div class="view" role="tabpanel" id="panel-io" aria-labelledby="tab-io" hidden>
+        <!-- Google API key: right under the test form until one is saved, then at the bottom. -->
+        <section class="key-block" id="settings-section" aria-labelledby="key-heading">
           <div class="title-row">
-            <h2>WebPageTest</h2>
+            <h2 id="key-heading">Google API key</h2>
+            <span id="key-state"></span>
+          </div>
+          <div class="sheet pad fields">
+            <span class="key-line">
+              <input class="input" id="api-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…" aria-label="Google API key, stored only in this browser" />
+              <button class="mini is-strong" id="save-key" type="button">Save</button>
+            </span>
+            <p class="hint-line" id="key-help">Free, and stored only in this browser. It lets Pacenote run PageSpeed tests itself and add what real visitors experience (Chrome UX Report). In Google Cloud: create a project, enable <b>PageSpeed Insights API</b> and <b>Chrome UX Report API</b>, then Credentials → Create credentials → API key. <button class="link" id="open-console" type="button">Open Google Cloud</button></p>
+          </div>
+        </section>
+
+        <div class="title-row">
+          <h2>Backup &amp; import</h2>
+        </div>
+        <div class="sheet io">
+          <div class="io-row">
+            <span class="io-text"><b>History file</b><span class="hint-line">Every run as JSON, to bring back after a reinstall or to share with a colleague.</span></span>
+            <span class="btn-row">
+              <button class="mini" id="export" type="button">Export</button>
+              <button class="mini" id="import" type="button">Import</button>
+            </span>
+          </div>
+          <p class="hint io-note backup" id="backup-note" hidden></p>
+          <div class="io-row">
+            <span class="io-text"><b>WebPageTest result</b><span class="hint-line" id="wpt-hint">On the result page: Export → Download JSON. It is added to a run of the same page.</span></span>
             <span id="import-buttons"></span>
           </div>
-          <div class="sheet">
-            <p class="hint pad-y" id="wpt-hint">Adds an export to a run of the same page. On the WebPageTest result page: Export → Download JSON.</p>
             <input id="tool-file" type="file" hidden />
             <div id="pending" hidden>
               <div class="pad">
@@ -173,47 +166,25 @@
                 </span>
               </div>
             </div>
-          </div>
-
-          <div class="title-row">
-            <h2>PageSpeed Insights</h2>
+          <div class="io-row">
+            <span class="io-text"><b>PageSpeed Insights</b><span class="hint-line">Open a finished result there, then open Pacenote on that tab to save it.</span></span>
             <button class="mini" id="open-psi" type="button">Open</button>
-          </div>
-          <div class="sheet">
-            <p class="hint pad-y">Open a finished result on pagespeed.web.dev, then open Pacenote on that tab to save it.</p>
-          </div>
-
-          <div class="title-row">
-            <h2>History file</h2>
-            <span class="btn-row">
-              <button class="mini" id="export" type="button">Export history</button>
-              <button class="mini" id="import" type="button">Import history</button>
-            </span>
-          </div>
-          <div class="sheet">
-            <p class="hint pad-y">Export saves every run as JSON. Import brings runs back after a reinstall or from a colleague.</p>
-            <p class="hint pad-bottom backup" id="backup-note" hidden></p>
           </div>
           <input id="import-file" type="file" accept="application/json,.json" hidden />
         </div>
+      </div>
 
-        <div class="view" role="tabpanel" id="settings-section" aria-labelledby="settings" hidden>
-          <div class="title-row">
-            <h2>Google API key</h2>
-            <button class="mini" id="save-key" type="button">Save key</button>
-          </div>
-          <div class="sheet pad fields">
-            <input class="input" id="api-key" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…" aria-label="Google API key, stored only in this browser" />
-            <p class="hint-line">Stored only in this browser. Free. Lets Pacenote run PageSpeed tests itself and add what real visitors experience (Chrome UX Report) to every run and report. In Google Cloud: create a project, enable <b>PageSpeed Insights API</b> and <b>Chrome UX Report API</b>, then Credentials → Create credentials → API key. <button class="link" id="open-console" type="button">Open Google Cloud</button></p>
-          </div>
+
+      <!-- Details of the comparison: replaces the main view. -->
+      <div class="view" id="details" hidden>
+        <div class="title-row">
+          <h2>Details</h2>
+          <button class="back" id="details-back" type="button">Back</button>
         </div>
+        <div class="view" id="issues"></div>
       </div>
 
       <div class="bar glass">
-        <button class="bar-pill glass" id="more-toggle" type="button" aria-label="More: history, import and settings" title="History, import & export, settings" aria-expanded="false" aria-controls="more">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="18.5" cy="12" r="1.2" /></svg>
-          <span id="more-label">More</span>
-        </button>
         <button class="bar-pill glass" id="report" type="button" hidden>Create PDF</button>
         <button class="bar-primary" id="run-test" type="button">Run test</button>
         <button class="bar-primary" id="save" type="button" hidden>Save session</button>
@@ -222,6 +193,67 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+    <script type="application/json" id="guide">
+      {
+        "name": "Pacenote",
+        "title": "How Pacenote works",
+        "lead": "Pacenote keeps every PageSpeed test of a page, so you can show what your changes did to its speed and give the client a PDF.",
+        "steps": [
+          "On the page you want to test, press Run test. Or open a finished result on pagespeed.web.dev and open Pacenote there.",
+          "Give the run a label (\"Baseline\") and a note on what changed, then Save session.",
+          "After your fixes, test and save again: Pacenote shows before → after for every metric, in green or red.",
+          "Create PDF makes an A4 report of the comparison for the client."
+        ],
+        "note": "Running tests from Pacenote needs a free Google API key. Paste it under Google API key on this screen; it is shown right under the test form until you do.",
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "The score",
+            "text": "The latest mobile performance score of this page, and how many runs are saved."
+          },
+          {
+            "target": "#run-form, #current",
+            "title": "Test this page",
+            "text": "The address to test. After a run, label it and note what changed before you save."
+          },
+          {
+            "target": "#compare-section",
+            "title": "Before → after",
+            "text": "Two runs side by side, each metric with its change."
+          },
+          {
+            "target": "#page-runs",
+            "title": "Runs of this page",
+            "text": "Tick any two to compare them."
+          },
+          {
+            "target": "#saved-pages",
+            "title": "Saved pages",
+            "text": "The other pages you have tested with Pacenote."
+          },
+          {
+            "target": "#run-test, #save",
+            "title": "Run or save",
+            "text": "Runs a PageSpeed test, or saves the run you just made."
+          },
+          {
+            "target": "#settings-section",
+            "title": "Google API key",
+            "text": "Needed to run tests from Pacenote. Free, and it stays in this browser."
+          },
+          {
+            "target": ".io",
+            "title": "Backup & import",
+            "text": "Export or import your whole history, add a WebPageTest result, or open PageSpeed Insights."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="compare.js"></script>
     <script src="field.js"></script>
     <script src="wpt.js"></script>

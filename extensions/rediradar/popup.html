@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="rediradar" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Rediradar</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -40,12 +43,58 @@
             <rect x="8" y="8" width="11" height="11" rx="2.5"></rect>
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
           </svg>
+          <span>Copy</span>
         </button>
         <button class="bar-primary" id="reload" type="button">Reload &amp; trace</button>
       </div>
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="application/json" id="guide">
+      {
+        "name": "Rediradar",
+        "title": "How Rediradar works",
+        "lead": "Rediradar shows how you got to this page: every redirect on the way, with its status code and how long it took.",
+        "steps": [
+          "Open it on a page. The route is drawn from the first address to the final one.",
+          "The part of the address each redirect changed is marked, with a line saying what changed.",
+          "Reload & trace records the route again from the first address. Do it once right after installing.",
+          "Copy puts the route on the clipboard as text."
+        ],
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "Hops",
+            "text": "How many requests it took to reach this page, and the total time."
+          },
+          {
+            "target": "#hop-path",
+            "title": "The route at a glance",
+            "text": "One stop per request with its status code."
+          },
+          {
+            "target": "#path",
+            "title": "Each step",
+            "text": "The address, what changed and how long it took. A 307 that Chrome made itself is labelled as such."
+          },
+          {
+            "target": "#reload",
+            "title": "Reload & trace",
+            "text": "Starts again from the first address, so the redirects really happen again."
+          },
+          {
+            "target": "#copy",
+            "title": "Copy",
+            "text": "Copies the route as text."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="popup.js"></script>
   </body>
 </html>

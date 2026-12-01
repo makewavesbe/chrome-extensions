@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SiteRinse \u2014 Selective Site Reset",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minimum_chrome_version": "142",
   "description": "Inspects and selectively clears cookies, storage, caches, and service workers for the current site only.",
   "permissions": [

@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="tallframe" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tallframe</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -53,12 +56,48 @@
             <path d="M19 12a7 7 0 1 1-2.05-4.95"></path>
             <path d="M19 5v4h-4"></path>
           </svg>
+          <span>Again</span>
         </button>
         <button class="bar-primary" id="capture" type="button" disabled>Capture full page</button>
         <button class="bar-primary" id="download" type="button" hidden>Download PNG</button>
       </div>
     </main>
 
+    <script type="application/json" id="guide">
+      {
+        "name": "Tallframe",
+        "title": "How Tallframe works",
+        "lead": "Tallframe captures the whole page, top to bottom, as one PNG.",
+        "steps": [
+          "Press Capture full page and leave the tab alone. It scrolls once to load everything, then captures frame by frame.",
+          "The miniature fills as it goes. Stop ends it and puts the page back.",
+          "Click the miniature to see it full size, or press Download PNG."
+        ],
+        "note": "In the popup, clicking the page closes Tallframe and cancels the capture. Pin it first, or keep your hands off until it finishes.",
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "Page height",
+            "text": "How tall the page is and how many screens it takes."
+          },
+          {
+            "target": "#mini-box",
+            "title": "The miniature",
+            "text": "Fills while it captures. Click it to open the full image."
+          },
+          {
+            "target": "#capture, #download",
+            "title": "Capture",
+            "text": "Starts the capture; afterwards it becomes Download PNG."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="popup.js"></script>
   </body>
 </html>

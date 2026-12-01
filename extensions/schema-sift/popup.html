@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="schema-sift" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Schema Sift</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -41,12 +44,14 @@
             <rect x="8" y="8" width="11" height="11" rx="2.5"></rect>
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
           </svg>
+          <span>Copy</span>
         </button>
         <button class="bar-round glass" id="rescan" type="button" aria-label="Scan this page again" title="Rescan">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"></path>
             <path d="M19.5 4.5v4h-4"></path>
           </svg>
+          <span>Rescan</span>
         </button>
         <button class="bar-primary" id="rich-results" type="button" title="Open this page in Google's Rich Results Test">Rich Results Test</button>
       </div>
@@ -54,6 +59,51 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+    <script type="application/json" id="guide">
+      {
+        "name": "Schema Sift",
+        "title": "How Schema Sift works",
+        "lead": "Schema Sift finds the structured data on this page (JSON-LD and Microdata) and checks it against Google's required and recommended properties.",
+        "steps": [
+          "Open it on any page. Each item found (Product, Article, BreadcrumbList…) gets a tab; a tab with a problem says how many.",
+          "The item is shown as a tree. A missing required property is an empty slot where it belongs.",
+          "Raw JSON shows the item exactly as the page wrote it.",
+          "Rich Results Test opens this page in Google's own tool for the final verdict."
+        ],
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "Items found",
+            "text": "How many structured data items the page has, and whether any required property is missing."
+          },
+          {
+            "target": "#entity-tabs",
+            "title": "One tab per item",
+            "text": "Switch between the items on the page."
+          },
+          {
+            "target": "#results",
+            "title": "The item",
+            "text": "Its properties as a tree. Empty slots are missing properties."
+          },
+          {
+            "target": "#rich-results",
+            "title": "Rich Results Test",
+            "text": "Google's eligibility check for this page, in a new tab."
+          },
+          {
+            "target": "#copy-all",
+            "title": "Copy",
+            "text": "Copies everything found as JSON."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="rules.js"></script>
     <script src="validator.js"></script>
     <script src="popup.js"></script>

@@ -22,6 +22,12 @@
   background: var(--hero-solid);
 }
 
+/* A kind Chrome cannot count: an outline, neither empty nor full. */
+.kind[data-has="unknown"] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--hero-soft);
+}
+
 /* ---------- Kinds table ---------- */
 
 .kinds-table {

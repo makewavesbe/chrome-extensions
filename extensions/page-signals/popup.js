@@ -1312,11 +1312,20 @@ function buildSignalGroups(
       badge: `${result.images.total}`
     })
   ];
+  // An inline image's address is its whole file as text: name it instead.
+  const imageName = (src, index) => {
+    if (!src) return `Image ${index + 1}`;
+    const inline = /^data:([^;,]*)[^,]*,/.exec(src);
+    if (!inline) return src;
+    const type = (inline[1].split("/")[1] || "image").replace("+xml", "").toUpperCase();
+    const kb = Math.max(1, Math.round((src.length - inline[0].length) * 0.75 / 1024));
+    return `Image ${index + 1}: inline ${type}, about ${kb} KB`;
+  };
   imageSignals.push(
     ...cappedProblemSignals(result.images.missingAlt, ({ index, src }) =>
       signal({
         label: "Missing alt attribute",
-        value: src || `Image ${index + 1}`,
+        value: imageName(src, index),
         note: "Reveal this image on the page.",
         state: "error",
         action: { type: "reveal", locator: { type: "image", index } }
@@ -1329,7 +1338,7 @@ function buildSignalGroups(
       ({ index, src }) =>
         signal({
           label: "No explicit dimensions",
-          value: src || `Image ${index + 1}`,
+          value: imageName(src, index),
           note: "Width and height attributes help reserve layout space.",
           state: "warning",
           action: { type: "reveal", locator: { type: "image", index } }

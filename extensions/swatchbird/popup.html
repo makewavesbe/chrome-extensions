@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="swatchbird" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Swatchbird</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -74,12 +77,58 @@
             <rect x="8" y="8" width="11" height="11" rx="2.5"></rect>
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
           </svg>
+          <span>Copy</span>
         </button>
         <button class="bar-primary" id="pick" type="button">Pick from screen</button>
       </div>
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="application/json" id="guide">
+      {
+        "name": "Swatchbird",
+        "title": "How Swatchbird works",
+        "lead": "Swatchbird picks a colour from anywhere on your screen and tells you whether text in that colour is readable.",
+        "steps": [
+          "Press Pick from screen and click any pixel, inside or outside the page. You can also type a hex value.",
+          "The table shows the colour as text on white and on black, with the contrast ratio and what it is good for.",
+          "On this page lists the site's CSS variables that use this colour.",
+          "Your seven latest colours stay as swatches; click one to bring it back."
+        ],
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "The colour",
+            "text": "The hex value of the colour you picked. You can also type one."
+          },
+          {
+            "target": ".history-line",
+            "title": "Recent colours",
+            "text": "Click a swatch to bring that colour back."
+          },
+          {
+            "target": ".contrast",
+            "title": "Readable?",
+            "text": "Contrast on white and on black, and whether it passes for all text or only large text."
+          },
+          {
+            "target": "#matches",
+            "title": "On this page",
+            "text": "CSS variables with this colour. Copy gives you var(--name)."
+          },
+          {
+            "target": "#pick",
+            "title": "Pick from screen",
+            "text": "Then click any pixel on your screen."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="popup.js"></script>
   </body>
 </html>

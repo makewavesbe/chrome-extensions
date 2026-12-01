@@ -163,7 +163,9 @@
   }
 
   function setPrimary(label) {
-    elements.refresh.textContent = label;
+    elements.refresh.querySelector("span").textContent = label;
+    // Anything other than a rescan is the one thing to do: draw it as such.
+    elements.refresh.dataset.call = String(label !== "Rescan");
   }
 
   // The report uses the sheet's words: strong, likely, possible.
@@ -420,7 +422,7 @@
     setCount(state.detections.length);
     elements.copyReport.disabled = false;
     elements.search.disabled = false;
-    setPrimary("Scan again");
+    setPrimary("Rescan");
     setStatus(
       state.detections.length
         ? `in ${categories.size} ${categories.size === 1 ? "category" : "categories"}`
@@ -548,7 +550,7 @@
     state.currentTab = nextTab;
     state.currentOriginPattern = originPattern(nextTab?.url);
     state.needsPermission = false;
-    setPrimary("Scan again");
+    setPrimary("Rescan");
 
     // Without activeTab or site access Chrome hides the tab's URL: that is a
     // tab Stackprint may not read yet, not a protected browser page.

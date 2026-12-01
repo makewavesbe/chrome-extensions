@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pacenote",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Run or save PageSpeed Insights tests, add WebPageTest and real-visitor data, compare runs over time, and export a PDF of what went wrong and what improved.",
   "minimum_chrome_version": "142",
   "permissions": [

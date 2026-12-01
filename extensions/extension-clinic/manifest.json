@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Extension Clinic \u2014 Extension Risk Audit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minimum_chrome_version": "142",
   "description": "Audits your installed extensions for broad permissions and site access, and runs a guided isolation test \u2014 all locally, without reading page content.",
   "permissions": [

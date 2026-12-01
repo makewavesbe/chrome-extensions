@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta name="mw-update" content="eventloom" />
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Eventloom</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css">
     <link rel="stylesheet" href="panel.css">
   </head>
@@ -61,11 +64,13 @@
             <path d="M20 6v5h-5"></path>
             <path d="M19 11a7.5 7.5 0 1 0 .2 5"></path>
           </svg>
+          <span>Rescan</span>
         </button>
         <button class="bar-round glass" id="export-button" type="button" aria-label="Export timeline as JSON" title="Export timeline as JSON" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 4v11"></path><path d="m8 11 4 4 4-4"></path><path d="M5 19h14"></path>
           </svg>
+          <span>Export</span>
         </button>
         <button class="bar-primary" id="live-button" type="button" disabled>
           <span id="live-button-label">Start live</span>
@@ -74,6 +79,57 @@
     </main>
 
     <div class="sr-only" id="announcer" role="status" aria-live="polite"></div>
+    <script type="application/json" id="guide">
+      {
+        "name": "Eventloom",
+        "title": "How Eventloom works",
+        "lead": "Eventloom shows what this site pushes to its dataLayer: GTM, GA4, ecommerce and consent events, and flags the ones that look wrong.",
+        "steps": [
+          "Open it on a page. Every event already in the dataLayer is listed straight away.",
+          "Narrow the log with the tabs (Problems, Commerce, Consent), the search field or the layer menu. Click an event to see its data.",
+          "To see what a click sends: pin Eventloom first, then press Start live and use the site. New events arrive at the bottom.",
+          "Export saves the log as a JSON file."
+        ],
+        "note": "In the popup, clicking the page closes Eventloom and stops a live capture. Pin it first.",
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "Events and problems",
+            "text": "How many events the page has pushed, and how many look wrong."
+          },
+          {
+            "target": ".log-search",
+            "title": "Search and layer",
+            "text": "Find an event by name or value, or pick another data layer."
+          },
+          {
+            "target": ".log .tabs",
+            "title": "Filter the log",
+            "text": "Problems shows only flagged events. Commerce and Consent show those event families."
+          },
+          {
+            "target": "#log-panel",
+            "title": "The log",
+            "text": "One line per push, oldest first. Click a line to open its data; a missing required key is marked in place."
+          },
+          {
+            "target": "#live-button",
+            "title": "Start live",
+            "text": "Records new pushes as you use the site. Press Clear to isolate what one click sends."
+          },
+          {
+            "target": "#export-button",
+            "title": "Export",
+            "text": "Saves the log as a JSON file."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="analyzer.js"></script>
     <script src="panel.js"></script>
   </body>

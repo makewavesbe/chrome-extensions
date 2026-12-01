@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="page-spine" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Page Spine</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -29,9 +32,14 @@
 
       <div class="list-head">
         <h2 class="label" id="outline-heading">Page outline</h2>
-        <div class="seg filters" role="group" aria-label="Filter headings">
-          <button type="button" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" data-filter="issues" aria-pressed="false">Issues</button>
+        <div class="list-tools">
+          <div class="seg filters" role="group" aria-label="Filter headings">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="issues" aria-pressed="false">Issues</button>
+          </div>
+          <button class="icon-btn" id="refresh" type="button" aria-label="Scan this page again" title="Scan again">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"></path><path d="M19.5 4.5v4h-4"></path></svg>
+          </button>
         </div>
       </div>
 
@@ -42,13 +50,32 @@
         </li>
       </ol>
 
-      <div class="bar glass">
-        <button class="bar-primary" id="refresh" type="button">Scan page again</button>
-      </div>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+    <script type="application/json" id="guide">
+      {
+        "name": "Page Spine",
+        "title": "How Page Spine works",
+        "lead": "Page Spine reads the headings on the page you are looking at and shows them as an outline, so you can see at a glance whether the page has a clear structure.",
+        "steps": [
+          "Open it on any page. The outline appears straight away; there is nothing to start.",
+          "Each row is one heading, indented by level (H1, H2, H3…). Click a row to jump to that heading on the page.",
+          "Switch to Issues to see only the problems: a skipped level, a second H1, an empty heading, an outline that does not start at H1.",
+          "Pin it beside the page and it follows you: the outline updates on its own when you switch tabs or load another page."
+        ],
+        "tour": [
+          { "target": ".hero-line", "title": "The count and the verdict", "text": "How many headings this page has, and whether any of them break the outline." },
+          { "target": ".hero-graphic", "title": "The page's rhythm", "text": "One bar per heading in page order, its height set by its level. A solid bar is a heading with a problem." },
+          { "target": "#global-issues", "title": "Page-level problems", "text": "Problems that concern the whole page appear here, above the outline." },
+          { "target": ".filters", "title": "All or only issues", "text": "Issues hides every heading that is fine, so you only see what to fix." },
+          { "target": "#heading-list", "title": "The outline", "text": "Click any heading to scroll the page to it and highlight it." },
+          { "target": "#refresh", "title": "Scan again", "text": "Rarely needed: the outline refreshes when you switch tabs or load a page. Use it when content appears later on the same page." },
+          { "target": ".hero-pin", "title": "Keep it open", "text": "Moves Page Spine into Chrome's side panel so it stays open while you browse." }
+        ]
+      }
+    </script>
     <script src="analyzer.js"></script>
     <script src="popup.js"></script>
   </body>

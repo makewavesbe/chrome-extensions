@@ -2,9 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="mw-update" content="stackprint" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Stackprint</title>
     <script src="surface.js"></script>
+    <script src="guide.js"></script>
+    <script src="update.js"></script>
     <link rel="stylesheet" href="ui.css" />
     <link rel="stylesheet" href="panel.css" />
   </head>
@@ -43,12 +46,64 @@
             <rect x="8" y="8" width="11" height="11" rx="2.5"></rect>
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
           </svg>
+          <span>Copy report</span>
         </button>
-        <button class="bar-primary" id="refresh" type="button">Scan again</button>
+        <button class="bar-round glass" id="refresh" type="button" aria-label="Scan this page again" title="Scan this page again">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"></path>
+            <path d="M19.5 4.5v4h-4"></path>
+          </svg>
+          <span>Rescan</span>
+        </button>
       </div>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="application/json" id="guide">
+      {
+        "name": "Stackprint",
+        "title": "How Stackprint works",
+        "lead": "Stackprint shows what a site is built with: platform, frameworks, analytics, consent, marketing tags, infrastructure and fonts.",
+        "steps": [
+          "Open it on any page. Every category is listed with what was found, or \"none found\".",
+          "Click a name to see the evidence: the script, page marker, global variable, tag ID or cookie that matched.",
+          "\"Likely\" or \"possible\" appears only when a match is not certain.",
+          "Copy report puts the whole result on the clipboard as text."
+        ],
+        "tour": [
+          {
+            "target": ".hero-line",
+            "title": "Technologies",
+            "text": "How many technologies were found, and in how many categories."
+          },
+          {
+            "target": ".search",
+            "title": "Filter",
+            "text": "Narrows the list to the names you type."
+          },
+          {
+            "target": "#results",
+            "title": "By category",
+            "text": "Click a name to see why Stackprint thinks it is there."
+          },
+          {
+            "target": "#copy-report",
+            "title": "Copy report",
+            "text": "The result as text, ready for a proposal or a ticket."
+          },
+          {
+            "target": "#refresh",
+            "title": "Rescan",
+            "text": "Reads the page again, for example after you accepted cookies."
+          },
+          {
+            "target": ".hero-pin",
+            "title": "Keep it open",
+            "text": "Moves it into Chrome's side panel, so it stays open while you click around the page."
+          }
+        ]
+      }
+    </script>
     <script src="signatures.js"></script>
     <script src="engine.js"></script>
     <script src="scanner.js"></script>

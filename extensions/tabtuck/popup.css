@@ -359,3 +359,11 @@ p.set-row.set-sub {
 #shelf-panel .sheet {
   overflow: visible;
 }
+
+/* Shelf actions in plain sight, under the Shelf heading. */
+.shelf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 var(--i);
+}
