@@ -157,6 +157,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.stop-hubspot {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ac);
+  background: color-mix(in srgb, var(--ac) 14%, transparent);
+}
+
 .route .empty {
   padding-left: calc(var(--i) * 2);
 }
@@ -193,4 +203,23 @@
     animation: grow-in var(--t) var(--ease-out) both;
     animation-delay: calc(var(--n, 0) * 70ms);
   }
+}
+
+.scan-link {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ac) 12%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scan-link:hover {
+  background: color-mix(in srgb, var(--ac) 20%, transparent);
 }

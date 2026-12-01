@@ -36,6 +36,7 @@
         </li>
       </ol>
       <p class="hint" id="advice" hidden></p>
+      <button class="scan-link" id="scan" type="button">Scan the whole site for redirects <span aria-hidden="true">→</span></button>
 
       <div class="bar glass">
         <button class="bar-round glass" id="copy" type="button" aria-label="Copy redirect path" title="Copy redirect path" disabled>
@@ -44,6 +45,12 @@
             <path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"></path>
           </svg>
           <span>Copy</span>
+        </button>
+        <button class="bar-round glass" id="hubspot" type="button" aria-label="Open this portal's URL redirects in HubSpot" title="Open this portal's URL redirects in HubSpot" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"></path>
+          </svg>
+          <span>HubSpot</span>
         </button>
         <button class="bar-primary" id="reload" type="button">Reload &amp; trace</button>
       </div>
@@ -59,7 +66,9 @@
           "Open it on a page. The route is drawn from the first address to the final one.",
           "The part of the address each redirect changed is marked, with a line saying what changed.",
           "Reload & trace records the route again from the first address. Do it once right after installing.",
-          "Copy puts the route on the clipboard as text."
+          "Copy puts the route on the clipboard as text.",
+          "On a HubSpot site, each step says which part of HubSpot answered, and the HubSpot button opens that portal's URL redirects.",
+          "Scan the whole site checks every page, image and file of the site and exports the redirects, also in HubSpot's import format."
         ],
         "tour": [
           {
@@ -83,6 +92,16 @@
             "text": "Starts again from the first address, so the redirects really happen again."
           },
           {
+            "target": "#scan",
+            "title": "Scan the whole site",
+            "text": "Opens a tab that checks the whole site for redirects, chains and broken addresses, and exports them for HubSpot."
+          },
+          {
+            "target": "#hubspot",
+            "title": "HubSpot",
+            "text": "On a HubSpot-served route, steps are labelled (redirect rule, forced HTTPS, page). This opens that portal's URL redirects."
+          },
+          {
             "target": "#copy",
             "title": "Copy",
             "text": "Copies the route as text."
@@ -95,6 +114,7 @@
         ]
       }
     </script>
+    <script src="hubspot.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

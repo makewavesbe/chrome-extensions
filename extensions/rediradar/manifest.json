@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Rediradar \u2014 Redirect Inspector",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minimum_chrome_version": "142",
-  "description": "Shows the complete redirect path for the current page with status codes, timing, and errors.",
+  "description": "Shows the redirect path of the current page, or scans a whole site for redirects and exports them for HubSpot.",
   "permissions": [
     "activeTab",
     "storage",
     "webRequest",
-    "sidePanel"
+    "sidePanel",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>"

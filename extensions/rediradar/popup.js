@@ -8,6 +8,7 @@ const hopWord = document.getElementById("hop-word");
 const hopPath = document.getElementById("hop-path");
 const advice = document.getElementById("advice");
 const copyButton = document.getElementById("copy");
+const hubspotButton = document.getElementById("hubspot");
 const toast = document.getElementById("toast");
 
 let tabId = null;
@@ -220,6 +221,7 @@ function render() {
     setTotal(NaN);
     renderPath([], null);
     copyButton.disabled = true;
+    hubspotButton.disabled = true;
     setStatus("empty", "No trace yet");
     pathList.append(
       empty(
@@ -280,7 +282,17 @@ function render() {
     timing.textContent = formatTime(
       hop.endedAt && hop.startedAt ? hop.endedAt - hop.startedAt : NaN
     );
-    why.append(reason, timing);
+    why.append(reason);
+    const hs = hubspotInfo(hop);
+    if (hs) {
+      const tag = document.createElement("span");
+      tag.className = "stop-hubspot";
+      tag.textContent = hs.label;
+      if (hs.mappingId) tag.title = `Portal ${hs.portalId} · rule ${hs.mappingId}`;
+      else tag.title = `Portal ${hs.portalId}`;
+      why.append(tag);
+    }
+    why.append(timing);
 
     body.append(url, why);
     item.append(rail, body);
@@ -309,6 +321,9 @@ function render() {
   setTotal(trace.completedAt ? trace.completedAt - trace.startedAt : NaN);
   renderPath(trace.hops, trace.error);
   copyButton.disabled = false;
+  const portal = trace.hops.map(hubspotInfo).find(Boolean);
+  hubspotButton.disabled = !portal;
+  hubspotButton.dataset.portal = portal ? portal.portalId : "";
   if (trace.error) {
     setStatus("issue", "Navigation error");
   } else if (redirects) {
@@ -372,6 +387,7 @@ document.getElementById("reload").addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "clear-trace", tabId }).catch(() => {});
   trace = null;
   copyButton.disabled = true;
+  hubspotButton.disabled = true;
   setHopCount(null);
   setTotal(NaN);
   renderPath([], null);
@@ -409,13 +425,34 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
   if (panelWindowId === null || activeInfo.windowId === panelWindowId) init();
 });
 
+document.getElementById("scan").addEventListener("click", async () => {
+  let tabUrl = "";
+  try {
+    tabUrl = (await chrome.tabs.get(tabId)).url || "";
+  } catch {
+    tabUrl = "";
+  }
+  if (!/^https?:/i.test(tabUrl)) {
+    showToast("Open a normal website first");
+    return;
+  }
+  chrome.tabs.create({ url: chrome.runtime.getURL(`scan.html?start=${encodeURIComponent(tabUrl)}`) });
+});
+
+hubspotButton.addEventListener("click", () => {
+  const portal = hubspotButton.dataset.portal;
+  if (!/^\d{1,12}$/.test(portal || "")) return;
+  chrome.tabs.create({ url: `https://app.hubspot.com/url-redirects/${portal}` });
+});
+
 copyButton.addEventListener("click", async () => {
   if (!trace) return;
   const lines = trace.hops.map((hop) => {
     const timing = formatTime(
       hop.endedAt && hop.startedAt ? hop.endedAt - hop.startedAt : NaN
     );
-    return `${hop.statusCode || (trace.error ? "ERROR" : "…")}  ${hop.url}  ${timing}`;
+    const hs = hubspotInfo(hop);
+    return `${hop.statusCode || (trace.error ? "ERROR" : "…")}  ${hop.url}  ${timing}${hs ? `  [${hs.label}${hs.mappingId ? ` ${hs.mappingId}` : ""}]` : ""}`;
   });
   if (trace.error) lines.push(`Error: ${trace.error}`);
   try {
