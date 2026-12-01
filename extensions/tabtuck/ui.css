@@ -1411,3 +1411,19 @@ html[data-surface="panel"] .hero-pin {
   stroke-width: 2.4;
   stroke-linecap: round;
 }
+
+/* Already installed, waiting for a restart: one quiet line, closable. */
+.update-note.is-quiet {
+  padding: 5px 6px 5px var(--i);
+  border-radius: 12px;
+  background: var(--control);
+  box-shadow: none;
+}
+
+.update-note.is-quiet p {
+  display: block;
+}
+
+.update-note.is-quiet strong {
+  font-size: 12px;
+}

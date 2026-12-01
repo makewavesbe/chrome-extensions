@@ -83,19 +83,25 @@
     const hero = document.querySelector(".hero");
     if (!hero || document.querySelector(".update-note")) return;
     const note = document.createElement("div");
-    note.className = "update-note";
+    note.className = onDisk ? "update-note is-quiet" : "update-note";
     note.setAttribute("role", "status");
 
     const text = document.createElement("p");
     const title = document.createElement("strong");
-    title.textContent = onDisk ? `Version ${version} is installed` : `Version ${version} is out`;
-    const line = document.createElement("span");
     // A restart, not the Reload arrow: reloading an extension closes its own
     // open pages (TabTuck's sleeping tabs), a restart reopens them.
-    line.textContent = onDisk
-      ? "Chrome is still running the old one. Restart Chrome to finish: type chrome://restart in the address bar."
-      : `You have ${installed}. Unzip it over this folder, then restart Chrome (chrome://restart).`;
-    text.append(title, line);
+    if (onDisk) {
+      // The files are already new; Chrome only has to load them. One line.
+      title.textContent = `${version} is ready`;
+      const line = document.createElement("span");
+      line.textContent = " · restart Chrome: chrome://restart";
+      text.append(title, line);
+    } else {
+      title.textContent = `Version ${version} is out`;
+      const line = document.createElement("span");
+      line.textContent = `You have ${installed}. Unzip it over this folder, then restart Chrome (chrome://restart).`;
+      text.append(title, line);
+    }
 
     const download = document.createElement("a");
     download.className = "update-get";
@@ -134,7 +140,7 @@
     }
     if (!version) return;
     // Hiding the note hides it for that version only, not for the next one.
-    if (!onDisk && read(HIDDEN_KEY) === version) return;
+    if (read(HIDDEN_KEY) === version) return;
     const render = () => show(version, onDisk);
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", render, { once: true });
