@@ -67,7 +67,19 @@
     }
   }
 
-  function show(version) {
+  // Chrome reads an unpacked extension's manifest only when it loads it, but
+  // its pages come fresh from disk. A newer version on disk means the files
+  // are already updated and only Chrome has to load them.
+  async function versionOnDisk() {
+    try {
+      const response = await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" });
+      return (await response.json()).version || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function show(version, onDisk) {
     const hero = document.querySelector(".hero");
     if (!hero || document.querySelector(".update-note")) return;
     const note = document.createElement("div");
@@ -76,10 +88,13 @@
 
     const text = document.createElement("p");
     const title = document.createElement("strong");
-    title.textContent = `Version ${version} is out`;
+    title.textContent = onDisk ? `Version ${version} is installed` : `Version ${version} is out`;
     const line = document.createElement("span");
-    line.textContent =
-      `You have ${installed}. Unzip it over this folder, then Reload it at chrome://extensions.`;
+    // A restart, not the Reload arrow: reloading an extension closes its own
+    // open pages (TabTuck's sleeping tabs), a restart reopens them.
+    line.textContent = onDisk
+      ? "Chrome is still running the old one. Restart Chrome to finish: type chrome://restart in the address bar."
+      : `You have ${installed}. Unzip it over this folder, then restart Chrome (chrome://restart).`;
     text.append(title, line);
 
     const download = document.createElement("a");
@@ -100,18 +115,31 @@
       note.remove();
     });
 
-    note.append(text, download, close);
+    note.append(text);
+    if (!onDisk) note.append(download);
+    note.append(close);
     hero.after(note);
   }
 
-  latestVersion().then((version) => {
-    if (!version || !newer(version, installed)) return;
+  Promise.all([versionOnDisk(), latestVersion()]).then(([disk, latest]) => {
+    let version = null;
+    let onDisk = false;
+    if (disk && newer(disk, installed)) {
+      version = disk;
+      onDisk = true;
+    }
+    if (latest && newer(latest, version || installed) && !(disk && !newer(latest, disk))) {
+      version = latest;
+      onDisk = false;
+    }
+    if (!version) return;
     // Hiding the note hides it for that version only, not for the next one.
-    if (read(HIDDEN_KEY) === version) return;
+    if (!onDisk && read(HIDDEN_KEY) === version) return;
+    const render = () => show(version, onDisk);
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", () => show(version), { once: true });
+      document.addEventListener("DOMContentLoaded", render, { once: true });
     } else {
-      show(version);
+      render();
     }
   });
 })();
