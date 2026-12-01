@@ -82,7 +82,7 @@ The toolbar icon always opens a popup for the tab you are on. To keep an extensi
 
 Each extension checks this repository at most every six hours. When a newer version is out, a note under its coloured card says so, with a **Download** button; it sends nothing about you or your pages. Versions from before 1 December 2026 do not have this check yet, so update those once by hand.
 
-Download the new zip, replace the contents of the folder you loaded, then restart Chrome: type `chrome://restart` in the address bar, which reopens your tabs. Avoid the reload arrow on the extension's card: reloading an extension closes its open pages, and for TabTuck those are your sleeping tabs. Once the files are in place, the note in the extension says so until Chrome has restarted. Keep the folder in the same place: Chrome ties an extension's saved data to the folder's location, so a folder in a new place starts empty.
+Download the new zip, replace the contents of the folder you loaded, then click the reload arrow on the extension's card at `chrome://extensions`. A Chrome restart is not enough: Chrome rereads the version number but keeps running the extension's stored background code until you reload it. Reloading closes the extension's own open pages; for TabTuck those are your sleeping tabs, so press **Wake all** in TabTuck first and put them back to sleep afterwards. Keep the folder in the same place: Chrome ties an extension's saved data to the folder's location, so a folder in a new place starts empty.
 
 ## Adding an extension to this repository
 

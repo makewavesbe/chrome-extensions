@@ -88,18 +88,23 @@
 
     const text = document.createElement("p");
     const title = document.createElement("strong");
-    // A restart, not the Reload arrow: reloading an extension closes its own
-    // open pages (TabTuck's sleeping tabs), a restart reopens them.
+    // Only Reload on the extension's card loads new code: a Chrome restart
+    // rereads the manifest but keeps running the stored background worker.
+    // Reloading closes the extension's own open pages, which for TabTuck are
+    // the sleeping tabs, so TabTuck asks to wake them first.
+    const how = slug === "tabtuck"
+      ? "press Wake all, then Reload TabTuck at chrome://extensions"
+      : "press Reload on its card at chrome://extensions";
     if (onDisk) {
       // The files are already new; Chrome only has to load them. One line.
       title.textContent = `${version} is ready`;
       const line = document.createElement("span");
-      line.textContent = " · restart Chrome: chrome://restart";
+      line.textContent = ` · ${how}`;
       text.append(title, line);
     } else {
       title.textContent = `Version ${version} is out`;
       const line = document.createElement("span");
-      line.textContent = `You have ${installed}. Unzip it over this folder, then restart Chrome (chrome://restart).`;
+      line.textContent = `You have ${installed}. Unzip it over this folder, then ${how}.`;
       text.append(title, line);
     }
 
